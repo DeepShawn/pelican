@@ -763,7 +763,7 @@ function buildBody(q) {
           .addScaledVector(sdv, u * W * 0.5);
         p.y += -cv * L * t * t + (o.lift || 0) * L * t - Math.abs(u) * W * 0.09 + u * W * tw;
         const n = V(0, 1, 0)
-          .addScaledVector(d, 2 * cv * t)
+          .addScaledVector(d, 2 * cv * t - (o.lift || 0))
           .addScaledVector(sdv, u * 0.18 - tw)
           .normalize();
         const c = typeof col === 'function' ? col(t) : col;
@@ -829,7 +829,10 @@ function buildBody(q) {
     }
     FL.forEach((e, i) => {
       const y = -0.004 + i * 0.00035;
-      feather(e.x, Z + 0.012, e.a, e.L, e.W, e.cell, e.c, y, e.w, { curve: 0.07 });
+      // 每根羽毛的深浅、长短略有差别
+      const h1 = ((i * 37) % 11) / 10 - 0.5,
+        h2 = ((i * 53) % 13) / 12 - 0.5;
+      feather(e.x, Z + 0.012, e.a, e.L, e.W, e.cell, e.c, y, e.w, { curve: 0.07, shade: 1.08 + 0.3 * h1 });
       const arm = i < 10 ? b('han') : i < 25 ? b('far') : b('hum');
       const mixW = (k) => {
         const m = e.w.map(([q2, w]) => [q2, w * k]);
@@ -840,13 +843,14 @@ function buildBody(q) {
         e.x,
         Z + 0.004,
         e.a,
-        e.L * (i < 10 ? 0.44 : 0.5),
-        e.W * 1.02,
-        CELL.tail,
-        i < 10 ? [4, 5, 0.32] : [4, 4, 0],
+        e.L * ((i < 10 ? 0.46 : 0.52) + 0.09 * h2),
+        e.W * 1.36,
+        CELL.covert,
+        i < 10 ? [4, 5, 0.22 + 0.2 * h1] : [4, 4, 0],
         y + 0.0075,
         mixW(0.85),
-        { curve: 0.03, seg: 3, rough: 0.78, soft: 1, lift: 0.02 },
+        // 覆羽向上拱起，翼面才有厚度，不是一块平板
+        { curve: 0.4, seg: 4, rough: 0.78, soft: 1, lift: 0.36, shade: 0.95 + 0.16 * h1 },
       );
       feather(e.x, Z + 0.004, e.a, e.L * 0.4, e.W * 1.0, CELL.tail, [4, 0, 0.4], y - 0.0105, mixW(0.85), {
         curve: 0.02,
@@ -855,19 +859,20 @@ function buildBody(q) {
         soft: 1,
         shade: 0.86,
       });
-      feather(e.x + 0.004, Z - 0.01, e.a, 0.098, 0.05, CELL.covert, [4, 4, 0], y + 0.0145, mixW(0.6), {
-        curve: 0.08,
-        seg: 2,
+      feather(e.x + 0.004, Z - 0.01, e.a, 0.1 + 0.018 * h1, 0.058, CELL.covert, [4, 4, 0], y + 0.0145, mixW(0.6), {
+        curve: 0.25,
+        seg: 3,
         rough: 0.82,
         soft: 1,
-        lift: 0.03,
+        lift: 0.33,
+        shade: 0.97 + 0.14 * h2,
       });
       feather(e.x - 0.003, Z - 0.028, e.a, 0.07, 0.042, CELL.contour, [4, 0, 0.5], y + 0.0185, mixW(0.35), {
-        curve: 0.13,
+        curve: 0.25,
         seg: 2,
         rough: 0.84,
         soft: 1,
-        lift: 0.03,
+        lift: 0.4,
       });
       if (i % 2 === 0)
         feather(e.x, Z - 0.04, e.a, 0.05, 0.044, CELL.contour, [4, 0, 0.5], y + 0.013, mixW(0.2), {
@@ -878,6 +883,42 @@ function buildBody(q) {
           lift: 0.18,
         });
     });
+    // 臂上的鳞状小覆羽：一圈圈贴着臂管，尖端朝翼尖
+    const tube = (x) => {
+      let k = 0;
+      while (k < st.length - 2 && st[k + 1][0] < x) k++;
+      const f = clamp((x - st[k][0]) / (st[k + 1][0] - st[k][0]), 0, 1);
+      return [1, 2, 3].map((c) => lerp(st[k][c], st[k + 1][c], f));
+    };
+    const rows = q.feathers ? 21 : 11,
+      sL = q.feathers ? 0.05 : 0.07,
+      sW = q.feathers ? 0.031 : 0.045;
+    for (let row = 0; row < rows; row++) {
+      const x0 = lerp(X0 + 0.012, xW - 0.012, row / (rows - 1)),
+        [r0, r1] = tube(x0),
+        rad = (r0 + r1) / 2,
+        m = Math.max(4, Math.round((4.4 * rad) / (sW * 0.66)));
+      for (let i = 0; i < m; i++) {
+        const a0 = Math.PI + ((i + (row % 2) * 0.5 + 0.25) / m - 0.5) * 4.4 + r.gauss() * 0.05,
+          sh = r.range(0.9, 1.03);
+        sb.grid(3, 2, (e, j) => {
+          const t = e / 2,
+            x = x0 + sL * t,
+            [rz, ry, dz] = tube(x),
+            a = a0 + ((j * 2 - 1) * sW) / 2 / rad,
+            up = 0.0015 + 0.0055 * t;
+          sb.v(
+            M(x, Y + Math.sin(a) * (ry + up), Z + dz + Math.cos(a) * (rz + up)),
+            V(sd * 0.16, Math.sin(a), Math.cos(a)).normalize(),
+            uvc(CELL.contour, j, t),
+            [4, 0, x0 < 0.2 ? 0.6 : 0.12, sh * lerp(0.68, 1, smooth(0, 0.6, t))],
+            [0, 0.82, 1],
+            [0, 0],
+            aw(lerp(x0, x, 0.6)),
+          );
+        });
+      }
+    }
     // 肩羽，盖住翼根与躯干的接缝
     for (let i = 0; i < 16; i++) {
       const x = lerp(X0 - 0.045, X0 + 0.1, (i % 4) / 3),

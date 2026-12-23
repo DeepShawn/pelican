@@ -190,8 +190,10 @@ export class Sim {
     if (this.stamina > 28) this.tired = false;
     const spr = !!inp.sprint && !this.tired && thr > 0.1 && !this.air && this.stamina > 0;
     this.sprinting = spr;
+    // 跟在别人身后省力，体力恢复更快
+    const rest = T.regen * (1 + 0.8 * this.draft);
     this.stamina = clamp(
-      this.stamina + dt * (spr ? -T.sprintCost : thr > 0 ? T.regen * (1 - 0.5 * sat(grade * 9)) : T.regen * 1.7),
+      this.stamina + dt * (spr ? -T.sprintCost : thr > 0 ? rest * (1 - 0.5 * sat(grade * 9)) : rest * 1.7),
       0,
       100,
     );

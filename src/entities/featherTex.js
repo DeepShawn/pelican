@@ -59,7 +59,17 @@ function vane(x, r, X, Y, W, H, o) {
       );
       x.stroke();
     }
-  // 边缘提亮，羽片叠压时能看出层次
+  // 前缘亮、后缘暗：相当于上面那片羽毛投下的接触阴影，叠压时一根根分得开
+  if (o.edge) {
+    const e = x.createLinearGradient(X, 0, X + W, 0);
+    const k = (v) => `rgb(${v},${v},${v})`;
+    e.addColorStop(0.02, k(255));
+    e.addColorStop(o.shaft, k(255 - o.edge * 0.25));
+    e.addColorStop(0.98, k(255 - o.edge));
+    x.globalCompositeOperation = 'multiply';
+    x.fillStyle = e;
+    x.fillRect(X, Y, W, H);
+  }
   x.restore();
   x.save();
   x.globalCompositeOperation = 'destination-out';
@@ -158,6 +168,7 @@ export function featherTextures(S = 1024, an = 8) {
     rachis: 0.026,
     rach: 214,
     bend: 0.03,
+    edge: 66,
   });
   // 绒羽
   for (let i = 0; i < 420; i++) {
@@ -179,28 +190,30 @@ export function featherTextures(S = 1024, an = 8) {
     prof: long,
     lines: 230,
     barb: 0.055,
-    base0: 205,
-    base1: 224,
-    tip: 210,
+    base0: 190,
+    base1: 212,
+    tip: 200,
     con: 17,
     splits: 10,
-    rachis: 0.04,
-    rach: 150,
+    rachis: 0.045,
+    rach: 252,
     bend: 0.05,
+    edge: 120,
   });
   vane(x, r, Q, Q, Q, Q * 3, {
     shaft: 0.4,
     prof: long,
     lines: 220,
     barb: 0.06,
-    base0: 205,
-    base1: 224,
-    tip: 216,
+    base0: 190,
+    base1: 212,
+    tip: 206,
     con: 17,
     splits: 8,
-    rachis: 0.036,
-    rach: 150,
+    rachis: 0.04,
+    rach: 252,
     bend: 0.03,
+    edge: 120,
   });
   vane(x, r, Q * 2, Q, Q, Q * 2, {
     shaft: 0.5,
@@ -214,6 +227,7 @@ export function featherTextures(S = 1024, an = 8) {
     splits: 8,
     rachis: 0.03,
     rach: 210,
+    edge: 46,
   });
   for (let i = 0; i < 26; i++) {
     const k = r.range(205, 252),

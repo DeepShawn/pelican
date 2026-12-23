@@ -1827,6 +1827,7 @@ kbd {
   top: 0;
   text-align: center;
   will-change: transform;
+  transition: opacity 0.18s;
 }
 .lab b {
   font-size: 14px;

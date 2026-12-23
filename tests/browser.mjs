@@ -235,22 +235,30 @@ async function online() {
     await Promise.all([loaded(A, 'online'), loaded(B, 'online')]);
     await Promise.all([A, B].map((p) => p.waitForFunction(() => __app.session.phase !== 'wait', null, { timeout: 60000 })));
     ok(true, '两边都加载完才一起发车');
+    // 比赛时间推进得比真实时间快得多，所以每一轮都要等对方收到最新状态，否则看上去会落后好几秒
+    const heard = (p, t) =>
+      p.evaluate(async (t) => {
+        const late = () => __app.session?.R.some((e) => e.remote && !(e.sim.buf.at(-1)?.t >= t));
+        for (let i = 0; i < 100 && late(); i++) await new Promise((r) => setTimeout(r, 5));
+      }, t);
     const both = async (sec) => {
       for (let t = 0; t < sec; t += 0.5) {
         await Promise.all([run(A, 0.5), run(B, 0.5)]);
-        await A.waitForTimeout(12);
+        const [ta, tb] = await Promise.all([A, B].map((p) => S(p, 'S?.t ?? 0')));
+        await Promise.all([heard(A, tb - 0.11), heard(B, ta - 0.11)]);
       }
     };
     await both(6);
     await Promise.all([A, B].map((p) => p.evaluate(() => (__app.session.auto = true))));
     await both(9);
+    await Promise.all([run(A, 0.034), run(B, 0.034)]);
     const at = (p) => S(p, 'S.R.map((e) => [e.name, e.sim.prog])').then(Object.fromEntries);
     const [a, b] = [await at(A), await at(B)];
     const names = Object.keys(a);
     ok(
-      names.length === 3 && names.every((n) => Math.abs(a[n] - b[n]) < 14) && a['阿鹈'] > 25,
+      names.length === 3 && names.every((n) => Math.abs(a[n] - b[n]) < 4) && a['阿鹈'] > 25,
       '两块屏幕上每个人的位置一致',
-      names.map((n) => `${n} ${a[n].toFixed(0)}/${b[n].toFixed(0)} m`).join('，'),
+      names.map((n) => `${n} ${a[n].toFixed(1)}/${b[n].toFixed(1)} m`).join('，'),
     );
     await A.evaluate(() => {
       const e = __app.session.me;

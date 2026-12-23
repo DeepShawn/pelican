@@ -337,8 +337,15 @@ export class Hud {
       W = innerWidth,
       H = innerHeight,
       cam = S.cam;
-    for (const e of S.R) {
-      if (e.me) continue;
+    // 近的优先；会压住排名表或别的名牌的先隐去
+    if (!((this.towT -= dt) > 0)) {
+      this.towT = 0.5;
+      const r = this.race ? this.e.tower.getBoundingClientRect() : null;
+      this.tow = r?.height ? [0, 0, r.right + 6, r.bottom + 6] : null;
+    }
+    const boxes = this.tow ? [this.tow] : [];
+    const near = S.R.filter((e) => !e.me).sort((a, b) => a.rider.dist - b.rider.dist);
+    for (const e of near) {
       let L = this.labs.get(e.id);
       if (!L) {
         L = { el: h('div.lab', h('b', e.name)), t: 0 };
@@ -367,8 +374,19 @@ export class Hud {
         L.say -= dt;
         if (L.say <= 0) L.b.remove();
       }
-      if (ok)
-        L.el.style.transform = `translate(${((v.x * 0.5 + 0.5) * W).toFixed(1)}px,${((-v.y * 0.5 + 0.5) * H).toFixed(1)}px) translate(-50%,-100%) scale(${clamp(1.15 - d / 90, 0.6, 1).toFixed(2)})`;
+      if (!ok) continue;
+      const k = clamp(1.15 - d / 90, 0.6, 1),
+        x = (v.x * 0.5 + 0.5) * W,
+        y = (-v.y * 0.5 + 0.5) * H,
+        w = (e.name.length * 7 + 9) * k,
+        box = [x - w, y - 24 * k, x + w, y];
+      const free = L.say > 0 || !boxes.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1]);
+      if (free) boxes.push(box);
+      if (L.free !== free) {
+        L.free = free;
+        L.el.style.opacity = free ? 1 : 0;
+      }
+      L.el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-100%) scale(${k.toFixed(2)})`;
     }
     for (const [id, L] of this.labs)
       if (!S.R.some((e) => e.id === id)) {
