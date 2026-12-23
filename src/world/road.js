@@ -30,7 +30,7 @@ export function propMaterial(o = {}) {
 /** 路面贴字：车队标语、箭头，像真实环赛那样喷在路上 */
 function decalAtlas() {
   const c = document.createElement('canvas'); c.width = 1024; c.height = 1024; const x = c.getContext('2d'); x.clearRect(0, 0, 1024, 1024); x.fillStyle = '#fff'; x.textAlign = 'center'; x.textBaseline = 'middle';
-  const f = (s) => `${s}px "Smiley Sans","PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif`; const cell = (i, fn) => { x.save(); x.translate((i % 4) * 256 + 128, Math.floor(i / 4) * 256 + 128); fn(); x.restore(); };
+  const f = (s) => `${s}px "Pelican Display","PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif`; const cell = (i, fn) => { x.save(); x.translate((i % 4) * 256 + 128, Math.floor(i / 4) * 256 + 128); fn(); x.restore(); };
   ['加油', '冲啊', '鹈鹕', '环鹕', '拼了', '大嘴', '减速', '终点'].forEach((t, i) => cell(i, () => { x.font = 'bold ' + f(116); x.fillText(t, 0, 6); }));
   cell(8, () => { x.beginPath(); x.moveTo(0, -110); x.lineTo(58, -20); x.lineTo(20, -20); x.lineTo(20, 110); x.lineTo(-20, 110); x.lineTo(-20, -20); x.lineTo(-58, -20); x.fill(); });
   cell(9, () => { x.beginPath(); x.ellipse(-12, 0, 74, 34, 0, 0, 7); x.moveTo(50, 0); x.lineTo(104, -38); x.lineTo(104, 38); x.fill(); x.globalCompositeOperation = 'destination-out'; x.beginPath(); x.arc(-54, -8, 7, 0, 7); x.fill(); });
@@ -57,7 +57,7 @@ export class Road {
       vHead: 'attribute vec4 aR; varying vec4 vR; varying vec3 vRT;', vBegin: 'vR = aR; vRT = normalize( ( modelMatrix * vec4( cross( vec3( 0.0, 1.0, 0.0 ), normal ), 0.0 ) ).xyz + 1e-5 );',
       fHead: 'uniform sampler2D tA, tN, tA2, tN2; uniform vec4 uR; varying vec4 vR; varying vec3 vRT; vec3 gN2; float gR2, gMark;',
       fColor: /* glsl */`
-        float s = vR.x, lat = vR.y, br = vR.z; float al = abs( lat ); vec3 wp = cameraPosition + vFogRay; float dist = length( vFogRay ); vec2 uv = wp.xz / ${name === 'cobble' ? '3.2' : '2.4'}; ${name === 'cobble' ? 'uv = vec2( lat, s ) / 3.2;' : ''}
+        float s = vR.x, lat = vR.y, br = vR.z; float al = abs( lat ); vec3 wp = cameraPosition + vFogRay; float dist = length( vFogRay ); vec2 uv = wp.xz / ${name === 'cobble' ? '2.4' : '1.6'}; ${name === 'cobble' ? 'uv = vec2( lat, s ) / 2.4;' : ''}
         vec4 a = texture2D( tA, uv ), n = texture2D( tN, uv ); vec4 mb = texture2D( uNoiseTex, wp.xz * 0.043 ), mc = texture2D( uNoiseTex, wp.xz * 0.23 ), md = texture2D( uNoiseTex, vec2( lat * 0.31, s * 0.012 ) );
         float far = smoothstep( 12.0, 60.0, dist ); vec4 a2 = texture2D( tA, uv * 0.171 ); a = mix( a, a2, far * 0.7 );
         vec3 c = a.rgb * a.rgb; vec3 nn = vec3( n.x * 2.0 - 1.0, 0.0, n.y * 2.0 - 1.0 ); float r = n.z; gMark = 0.0;
@@ -165,7 +165,7 @@ export class Road {
       for (const [y, z] of [[H, -0.22], [H, 0.22], [H + 0.5, -0.22], [H + 0.5, 0.22]]) l.push({ g: new THREE.CylinderGeometry(0.035, 0.035, W + 0.5, 8).rotateZ(Math.PI / 2).translate(0, y, z), c: [0.72, 0.73, 0.75], m: [0.9, 0.35, 0] });
       g.add(this._add(new THREE.Mesh(merge(l), this.propMat), true));
       const c = document.createElement('canvas'); c.width = 1024; c.height = 160; const x = c.getContext('2d'); const gr = x.createLinearGradient(0, 0, 1024, 0); gr.addColorStop(0, col[0]); gr.addColorStop(1, col[1]); x.fillStyle = gr; x.fillRect(0, 0, 1024, 160); x.fillStyle = 'rgba(255,255,255,.14)'; for (let i = -2; i < 14; i++) { x.beginPath(); x.moveTo(i * 90, 160); x.lineTo(i * 90 + 46, 160); x.lineTo(i * 90 + 126, 0); x.lineTo(i * 90 + 80, 0); x.fill(); }
-      x.fillStyle = '#fff'; x.textBaseline = 'middle'; x.textAlign = 'center'; x.font = 'italic bold 104px "Smiley Sans","PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif'; x.fillText(label, 512, 84); x.fillStyle = '#ffd23c'; x.font = 'italic bold 44px "Smiley Sans","PingFang SC","Microsoft YaHei",sans-serif'; x.fillText('TOUR DE PELICAN', 185, 84); x.fillText(tr.def.name.slice(0, 9), 845, 84);
+      x.fillStyle = '#fff'; x.textBaseline = 'middle'; x.textAlign = 'center'; x.font = 'italic bold 104px "Pelican Display","PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif'; x.fillText(label, 512, 84); x.fillStyle = '#ffd23c'; x.font = 'italic bold 44px "Pelican Display","PingFang SC","Microsoft YaHei",sans-serif'; x.fillText('TOUR DE PELICAN', 185, 84); x.fillText(tr.def.name.slice(0, 9), 845, 84);
       const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; this.disposables.push(t); const bm = new THREE.MeshStandardMaterial({ map: t, roughness: 0.7, side: THREE.FrontSide, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 0.06 });
       for (const f of [1, -1]) { const b = new THREE.Mesh(new THREE.PlaneGeometry(W - 0.6, 1.15), bm); b.position.set(0, H + 0.24, f * 0.27); if (f < 0) b.rotation.y = Math.PI; g.add(b); this.disposables.push(b.geometry); } this.disposables.push(bm);
       g.position.set(o.px, o.py, o.pz); g.rotation.y = Math.atan2(-o.tx, -o.tz); g.children.forEach((m) => { m.castShadow = true; }); this.group.add(g);

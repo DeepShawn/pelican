@@ -34,6 +34,7 @@ class App {
     const r = this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: false, powerPreference: 'high-performance' }); r.toneMapping = THREE.NoToneMapping; r.outputColorSpace = THREE.LinearSRGBColorSpace; r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; r.info.autoReset = false; if (!__DEBUG__) r.debug.checkShaderErrors = false;
     this.canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.lost = true; fatal('显卡暂时掉线了', '通常是显存不足或驱动重启。刷新页面即可恢复，也可以在设置里调低画质。'); });
     const g = guessQuality(r); this.autoKey = g.key; this.gpu = g.name; this.mobile = g.mobile; const force = new URLSearchParams(location.search).get('q'); if (PRESETS[force]) this.settings.quality = force; if (g.mobile || matchMedia('(pointer:coarse)').matches) this.hud.enableTouch(); addEventListener('touchstart', () => this.hud.enableTouch(), { once: true, passive: true });
+    await Promise.race([document.fonts?.load('48px "Pelican Display"', '环鹕赛 TOUR') ?? 0, new Promise((f) => setTimeout(f, 2500))]).catch(() => {}); // 路面与拱门贴图要用到标题字体
     this._gfx(); this._events(); this.applySettings(); this._size(); requestAnimationFrame((t) => { this.last = t; this._tick(t); });
     const H = location.hash.slice(1), join = H.match(/^join=([A-Z0-9]{4,8})\.?(\w+)?/i), t = H.match(/^t=([\w-]+)/); let def = TRACKS[0].def, shared = null; if (t) try { shared = decodeTrack(t[1]); def = shared; } catch (e) { setTimeout(() => this.ui.toast(`链接里的路线打不开：${e.message}`, 1), 1500); } if (H) try { history.replaceState(null, '', location.pathname + location.search); } catch { /* 忽略 */ }
     await this.demo(def, true); document.getElementById('boot')?.classList.add('out'); setTimeout(() => document.getElementById('boot')?.remove(), 700); if (shared) { const id = store.saveRoute(shared); this.go('setup', { mode: 'free', id }); this.ui.toast(`收到路线「${shared.name}」，已放进我的路线`); } else if (join) this.go('online', { code: join[1].toUpperCase(), kind: join[2] }); else this.go('home');
@@ -123,5 +124,5 @@ const boot = (k) => { const e = document.querySelector('#boot i'); if (e) e.styl
 function fatal(t, s) { document.getElementById('boot')?.remove(); document.body.append(h('div.fatal', h('b', t), h('p', s), h('button.btn.pri', { type: 'button', onclick: () => location.reload() }, '刷新页面'))); }
 const ok = (() => { try { return !!document.createElement('canvas').getContext('webgl2'); } catch { return false; } })();
 if (!ok) fatal('这个浏览器打不开 3D 画面', '需要 WebGL 2。请换用新版 Chrome、Edge、Safari 或 Firefox，并确认没有关闭硬件加速。');
-else { const app = new App(); globalThis.__app = app; app.boot().catch((e) => { console.error(e); fatal('启动失败', String(e.message || e)); }); }
+else { const app = new App(); globalThis.__app = app; app.codec = { encodeTrack, decodeTrack }; app.tracks = TRACKS; app.boot().catch((e) => { console.error(e); fatal('启动失败', String(e.message || e)); }); }
 void G; void VIEWS; void damp; void smooth;

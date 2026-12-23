@@ -10,6 +10,9 @@ const P2P_PREFIX = 'tour-de-pelican-v1-';
 // 国内外都可用的 STUN；末尾是 PeerJS 公共 TURN 兜底
 const ICE = { iceServers: [{ urls: ['stun:stun.miwifi.com:3478', 'stun:stun.qq.com:3478', 'stun:stun.chat.bilibili.com:3478'] }, { urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }, { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' }], sdpSemantics: 'unified-plan' };
 
+/** 默认用 PeerJS 公共信令；网址带 ?peer=https://主机:端口/路径 时改用自建的 PeerServer */
+function signal() { try { const v = new URLSearchParams(location.search).get('peer'); if (!v) return {}; const u = new URL(v); return { host: u.hostname, port: +u.port || (u.protocol === 'https:' ? 443 : 80), path: u.pathname, secure: u.protocol === 'https:' }; } catch { return {}; } }
+
 class Base {
   constructor() { this.id = ''; this.host = false; this.peers = new Set(); this.closed = false; this.onData = this.onJoin = this.onLeave = this.onClose = this.onHost = () => {}; }
   _join(id) { if (id === this.id || this.peers.has(id)) return; this.peers.add(id); this.onJoin(id); }
@@ -39,7 +42,7 @@ export class WsTransport extends Base {
 export class P2PTransport extends Base {
   async open(code, create) {
     const { Peer } = await import('peerjs'); this.conns = new Map(); const pid = P2P_PREFIX + code.toLowerCase();
-    const peer = this.peer = create ? new Peer(pid, { config: ICE, debug: 0 }) : new Peer({ config: ICE, debug: 0 });
+    const o = { config: ICE, debug: 0, ...signal() }, peer = this.peer = create ? new Peer(pid, o) : new Peer(o);
     await timeout(new Promise((res, rej) => { peer.on('open', (id) => { this.id = id; res(); }); peer.on('error', (e) => rej(new Error(this._why(e)))); }), 14000, '信令服务器没有响应，请检查网络');
     peer.on('disconnected', () => { if (!this.closed) try { peer.reconnect(); } catch { /* 已销毁 */ } }); peer.on('error', () => {});
     if (create) { this.host = true; peer.on('connection', (c) => { c.on('open', () => { if (this.conns.size >= 7) { c.send({ k: 'no', why: '房间已满（最多 8 人）' }); setTimeout(() => c.close(), 400); return; } const others = [...this.conns.keys()]; this.conns.set(c.peer, c); c.send({ k: 'hi', peers: [this.id, ...others] }); others.forEach((o) => this.conns.get(o).send({ k: 'join', id: c.peer })); this._join(c.peer); }); c.on('data', (m) => { if (!m || m.k !== 'm') return; if (!m.to || m.to === this.id) this.onData(c.peer, m.d); if (m.to !== this.id) for (const [id, o] of this.conns) if (id !== c.peer && (!m.to || m.to === id)) this._tx(o, { k: 'm', f: c.peer, d: m.d }); }); const bye = () => { if (this.conns.get(c.peer) === c) { this.conns.delete(c.peer); for (const o of this.conns.values()) this._tx(o, { k: 'leave', id: c.peer }); this._leave(c.peer); } }; c.on('close', bye); c.on('error', bye); c.on('iceStateChanged', (s) => { if (s === 'failed' || s === 'closed') bye(); }); }); return; }

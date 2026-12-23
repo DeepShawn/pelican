@@ -377,7 +377,7 @@ export class Sky {
     this.sunColor.setRGB(t[0] * su.uTint.value.x, t[1] * su.uTint.value.y, t[2] * su.uTint.value.z).multiplyScalar(E * w.sun);
     G.uSunDir.value.copy(sd); G.uSunCol.value.set(this.sunColor.r, this.sunColor.g, this.sunColor.b);
     G.uNight.value = night; this.domeU.uStars.value = night ? 1 - w.over : 0;
-    this.exposure = exp * (night ? 5.2 : 1) * lerp(1, 1.5, w.over);
+    this.exposure = exp * (night ? 5.2 : 1) * lerp(1, 1.95, w.over);
     // 环境贴图
     const gs = (sat(sd.y) * 0.8 + 0.08) / Math.PI;
     this.envU.uGround.value.set(ground[0] * (this.sunColor.r * gs + E * 0.03), ground[1] * (this.sunColor.g * gs + E * 0.035), ground[2] * (this.sunColor.b * gs + E * 0.045));
