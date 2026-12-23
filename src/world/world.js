@@ -1,6 +1,6 @@
 // 世界：把赛道、地形、水面、植被、路面、道具与光照装配起来，并提供物理查询。
 import * as THREE from 'three';
-import { clamp, lerp, damp, smooth, sat } from '../core/math.js';
+import { clamp, lerp, sat } from '../core/math.js';
 import { G } from '../gfx/shared.js';
 import { TOD, WEATHER } from '../gfx/sky.js';
 import { BIOMES, LAYER_NAMES, SURFACES, OFFROAD } from './biomes.js';
@@ -121,7 +121,6 @@ export class World {
       app.post.key = this.night ? -4.3 : -2.4;
       app.post.snap = true;
     }
-    const m = sky.exposure;
     this.amb.set(0.4, 0.55, 0.7).multiplyScalar(this.night ? 0.04 : this.tod === 'noon' ? 1 : 0.55);
   }
   /** 休闲模式里切换时段与天气 */

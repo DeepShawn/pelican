@@ -1,7 +1,7 @@
 // 粒子：CPU 模拟的公告板（尘土、水花、羽毛、火花、彩纸…），GPU 驱动的环境飘落物（花瓣、落叶、雨、浮尘），以及轮胎印。
 import * as THREE from 'three';
 import { patch, G } from '../gfx/shared.js';
-import { clamp, lerp, RNG, TAU } from '../core/math.js';
+import { RNG, TAU } from '../core/math.js';
 
 export const PT = {
   puff: 0,
@@ -311,7 +311,7 @@ export class Particles {
       ...o,
     });
   }
-  update(dt, cam) {
+  update(dt) {
     const P = this.P,
       { a, b, c } = this;
     const w = G.uWind.value;

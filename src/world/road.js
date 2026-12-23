@@ -2,7 +2,7 @@
 // 另外生成桥梁（桥面侧板、桥墩）、护栏、路缘石、起点门、公里牌、弯道诱导标。
 import * as THREE from 'three';
 import { patch } from '../gfx/shared.js';
-import { clamp, lerp, RNG, mod, smooth } from '../core/math.js';
+import { clamp, RNG } from '../core/math.js';
 
 const box = (w, h, d, x = 0, y = 0, z = 0) => {
   const g = new THREE.BoxGeometry(w, h, d);
@@ -265,8 +265,7 @@ export class Road {
         P = [],
         N = [],
         R = [],
-        I = [],
-        X = [];
+        I = [];
       let r = 0;
       for (let i = c0; i <= c1; i++, r++) {
         const k = tr.i(i),
@@ -521,7 +520,6 @@ export class Road {
     for (const side of [-1, 1]) {
       const need = new Uint8Array(tr.n),
         cb = new Uint8Array(tr.n);
-      const off = tr.hw + 0.95;
       for (let i = 0; i < tr.n; i++) {
         const rx = -tr.tz[i] * side,
           rz = tr.tx[i] * side;
@@ -568,7 +566,6 @@ export class Road {
         [0.655, 0.055],
         [0.71, 0.0],
       ];
-      const rng = new RNG(3);
       for (const [i, j, side, br] of rail) {
         const b = P.length / 3;
         const off = br ? tr.hw + 0.24 : tr.hw + 0.95,
@@ -614,7 +611,7 @@ export class Road {
       this._add(new THREE.Mesh(g, rm), true);
       const pg = merge([{ g: box(0.09, 0.78, 0.13, 0, 0.36, 0), c: [0.45, 0.46, 0.47], m: [0.8, 0.5, 0] }]);
       const inst = [];
-      rail.forEach(([i, , side, br], q) => {
+      rail.forEach(([i, , side, br]) => {
         if (i % (br ? 1 : 2)) return;
         const off = br ? tr.hw + 0.24 : tr.hw + 1.02,
           rx = -tr.tz[i] * side,

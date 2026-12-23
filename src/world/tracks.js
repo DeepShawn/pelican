@@ -295,12 +295,23 @@ export const TRACKS = [
 ];
 
 /** 路线统计：长度、爬升、最大坡度、弯道数、难度（1–5）与参考用时（秒 / 圈） */
+/** 按弯道限速与坡度估算熟练玩家骑完一圈的秒数 */
+function lapTime(t) {
+  let s = 0;
+  for (let i = 0; i < t.n; i++) s += t.ds / Math.min(t.vmax[i] * 0.93, 12.6 * (1 - clamp(t.grade[i] * 4.2, -0.35, 0.55)));
+  return s;
+}
+/** 计时赛的奖牌时间 [金, 银, 铜] */
+export function medalTimes(t, laps) {
+  const ref = lapTime(t) * (t.closed ? laps : (t.finishS - t.startS) / t.len) + 3;
+  return [ref * 0.94, ref, ref * 1.08];
+}
+
 export function trackStats(t) {
   let mg = 0,
     turns = 0,
     inTurn = false,
     hard = 0,
-    time = 0,
     br = 0;
   for (let i = 0; i < t.n; i++) {
     const k = Math.abs(t.k[i]);
@@ -311,7 +322,6 @@ export function trackStats(t) {
       turns++;
     } else if (k < 0.009) inTurn = false;
     if (k > 0.045) hard++;
-    time += t.ds / Math.min(t.vmax[i] * 0.93, 12.6 * (1 - clamp(t.grade[i] * 4.2, -0.35, 0.55)));
   }
   const km = t.len / 1000,
     tech = (hard / t.n) * 9 + (turns / Math.max(km, 0.3)) * 0.1,
@@ -325,7 +335,6 @@ export function trackStats(t) {
     bridge: br / t.n,
     crossings: t.crossings.length,
     level: clamp(Math.round(0.7 + tech + climb + surf), 1, 5),
-    time,
   };
 }
 

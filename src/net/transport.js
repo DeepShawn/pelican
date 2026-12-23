@@ -332,15 +332,11 @@ export class RoomTransport extends Base {
     this.map = new Map();
     this.t0 = Date.now();
     this.id = rid();
-    let me = null;
     await r.presence({ g: 1, id: this.id, t: this.t0, h: create ? 1 : 0, q: [], s: null });
     const read = (p) => {
       const d = p.presence;
       if (!d || d.g !== 1 || typeof d.id !== 'string') return;
-      if (p.sameTab) {
-        me = p.peer;
-        return;
-      }
+      if (p.sameTab) return;
       if (this.map.get(p.peer) !== d.id) {
         const old = this.map.get(p.peer);
         if (old) this._gone(old);
@@ -388,7 +384,6 @@ export class RoomTransport extends Base {
       throw new Error('没有找到这个房间，请核对房间码');
     }
     this.host = !!create;
-    void me;
   }
   _gone(id) {
     this.born.delete(id);

@@ -1,5 +1,5 @@
 // 电脑骑手 / 自动骑行：沿赛车线做纯追踪转向，按弯道限速控制油门刹车，会超车、避让、用冲刺与道具。
-import { clamp, lerp, damp, sat, smooth, wrapAngle, RNG } from '../core/math.js';
+import { clamp, lerp, damp, sat, RNG } from '../core/math.js';
 
 export const LEVELS = [
   { key: 'easy', name: '轻松', power: 0.66, corner: 0.82, sprint: 0.12, band: 0.1, item: 0.25 },

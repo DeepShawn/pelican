@@ -1,6 +1,6 @@
 // 声音：全部实时合成，没有任何音频文件。
 // 总线：sfx（车与鸟）、amb（环境）、mus（配乐）→ 压限 → 输出
-import { clamp, lerp, damp, sat, smooth, RNG } from '../core/math.js';
+import { clamp, lerp, damp, sat } from '../core/math.js';
 import { Music } from './music.js';
 
 const SURF = {
@@ -102,7 +102,7 @@ export class Audio {
         d[i] = d[i] * k + d[L - f + i] * (1 - k);
       }
     });
-    this.crack = mk(2, (d, L, sr) => {
+    this.crack = mk(2, (d, L) => {
       for (let k = 0; k < 520; k++) {
         const p = Math.floor(Math.random() * L),
           a = Math.pow(Math.random(), 3) * 0.9,
@@ -110,7 +110,7 @@ export class Audio {
         for (let i = 0; i < l * 4 && p + i < L; i++) d[p + i] += (Math.random() * 2 - 1) * a * Math.exp(-i / l);
       }
     });
-    this.tick = mk(1, (d, L, sr) => {
+    this.tick = mk(1, (d, L) => {
       const N = 24;
       for (let k = 0; k < N; k++) {
         const p = Math.floor((k / N) * L),
@@ -312,7 +312,7 @@ export class Audio {
     this.noise({ f: s.f * 1.3, q: 0.5, d: 0.1 + s.cr * 0.12, g: 0.4 * v });
     this.metal([880, 1430, 2310], 0.09, 0.05 * v);
   }
-  crash(v = 1, sp = 8) {
+  crash(v = 1) {
     if (this._gate('cr', 0.12)) return;
     this.tone({ f: 110, f2: 38, d: 0.28, g: 0.8 * v });
     this.noise({ f: 1400, f2: 500, q: 0.4, d: 0.45, g: 0.8 * v, rev: 0.3 });
@@ -534,8 +534,7 @@ export class Audio {
     this._set(L.brake, on * sat((s.braking - 0.25) * 1.4) * sat(v / 7) * 0.12 * demo, 1900 + v * 40);
     this._set(L.skid, on * sat((s.slip - 0.08) * 3) * 0.5 * demo * (q.cr > 0.5 ? 0.3 : 1), 820 + s.slip * 700);
     // 振翅与环境
-    const wv = w.windV || 1,
-      h = w.night ? 0.5 : 1;
+    const wv = w.windV || 1;
     this._set(L.aWind, 0.1 * wv, 300 + 160 * Math.sin(this.t * 0.31) + 90 * Math.sin(this.t * 0.83));
     const bx = this.biomeKey,
       sea = bx === 'coast' ? 1 : bx === 'desert' ? 0 : 0.28;
@@ -561,7 +560,6 @@ export class Audio {
       this.birdT = w.night ? 1.4 + Math.random() * 2 : rn ? 9 : 2.2 + Math.random() * 5;
       if (!(rn && !w.night)) this._bird();
     }
-    void h;
     // 观众：鸭子与牛铃
     if ((this.crowdT -= dt) < 0) {
       this.crowdT = 0.18 + Math.random() * 0.3;

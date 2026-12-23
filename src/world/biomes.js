@@ -1,6 +1,6 @@
 // 五种地貌：高度函数、地表材质、植被与色调。
 // height(x, z) 返回未经道路修整的自然地形高度（米），水面固定在 y = 0。
-import { Noise, clamp, sat, smooth, smoother, lerp } from '../core/math.js';
+import { Noise, sat, smooth, smoother, lerp } from '../core/math.js';
 
 export const HALF = 1024; // 近景高度图半边长
 export const FAR_HALF = 8192; // 远景高度图半边长

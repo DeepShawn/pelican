@@ -232,7 +232,6 @@ export class Sim {
     const kM = Math.min(kLow, kGrip);
     this.kMax = kM;
     const kT = this.st * kM;
-    const bk = this.air ? 0 : gi.bankA || 0;
     const lt = Math.atan((vA * vA * kT) / G9);
     const wn = lerp(10.5, 8.5, sat(v / 18));
     this.leanV += ((lt - this.lean) * wn * wn - this.leanV * 2 * wn * 0.86) * dt;
@@ -280,14 +279,13 @@ export class Sim {
       py = this.y;
     this.x += this.vx * dt;
     this.z += this.vz * dt;
-    const pg = gi.gy;
     W.ground(this.x, this.z, this.y + 0.35, gi);
     let gy = gi.gy;
     const step = gy - py;
     const gv = gi.gx * this.vx + gi.gz * this.vz;
     if (!this.air) {
       if (gi.wall && step > 0.42) {
-        this._bounce(px, pz, fx, fz);
+        this._bounce(px, pz);
       } else {
         const fall = py + this.vy * dt - 0.5 * G9 * dt * dt;
         if (inp.jump && this.hopT <= 0 && this.v > 0.5) {
@@ -330,7 +328,7 @@ export class Sim {
       if (this.y <= gy) {
         const im = this.vy - gv;
         if (gi.wall && gy - py > 0.6) {
-          this._bounce(px, pz, fx, fz);
+          this._bounce(px, pz);
           this.y = Math.max(this.y, py - 0.2);
         } else {
           this.y = gy;
@@ -443,7 +441,7 @@ export class Sim {
     const dir = nfx * gi.tx + nfz * gi.tz;
     this.wrong = dir < -0.35 && this.v > 2.5 && near ? this.wrong + dt : 0;
   }
-  _bounce(px, pz, fx, fz) {
+  _bounce(px, pz) {
     const v = this.v;
     this.x = px - this.vx * 0.004;
     this.z = pz - this.vz * 0.004;

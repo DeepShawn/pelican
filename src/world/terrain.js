@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { clamp, lerp, sat, smooth, hypot2 } from '../core/math.js';
 import { patch, G } from '../gfx/shared.js';
 import { fsMaterial, fsRender } from '../gfx/fsq.js';
-import { HALF, FAR_HALF, LAYER_NAMES } from './biomes.js';
+import { HALF, FAR_HALF } from './biomes.js';
 
 const N = 1024,
   CELL = (HALF * 2) / N; // 近景：2 m

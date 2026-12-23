@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { h, icon, itemIcon, clear } from './dom.js';
 import { fit, profile, gradeColor } from './map.js';
 import { ITEMS } from '../game/items.js';
-import { clamp, damp, sat, mod, fmtTime } from '../core/math.js';
+import { clamp, damp, fmtTime } from '../core/math.js';
 
 const TXT = { cannon: '水炮', jelly: '海蜇', ink: '墨汁', gust: '强风' };
 export class Hud {
@@ -108,8 +108,7 @@ export class Hud {
       E = this.e;
     if (!S || !this.on) return;
     const me = S.me,
-      s = me.sim,
-      T = S.w.track;
+      s = me.sim;
     this.t += dt;
     const kmh = Math.round(s.v * 3.6);
     this._tx(E.sp, kmh);
@@ -123,8 +122,6 @@ export class Hud {
     E.ink.classList.toggle('on', s.ink > 0);
     if (this.t < 0.06) return;
     this.t = 0;
-    const g = Math.round((s.gi.grade || 0) * Math.sign(Math.cos(s.yaw + Math.atan2(s.gi.tx || 0, s.gi.tz || -1)) || 1) * -100);
-    void g;
     const gr = Math.round((s.gi.grade || 0) * 100 * (s.gi.tx * -Math.sin(s.yaw) + s.gi.tz * -Math.cos(s.yaw) >= 0 ? 1 : -1));
     this._tx(E.gr, s.draft > 0.25 ? '跟风中' : gr ? `坡度 ${gr > 0 ? '+' : ''}${gr}%` : '平路');
     E.gr.classList.toggle('dr', s.draft > 0.25);

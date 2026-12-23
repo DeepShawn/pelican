@@ -337,6 +337,10 @@ export class Net {
   }
 
   // ---------- 供 Session 使用 ----------
+  /** f 能否代表骑手 id 发消息：只能是本人；电脑骑手由房主代管 */
+  owns(f, id) {
+    return f === id || (/^ai\d$/.test(id) && !this.host && f === this.hostId);
+  }
   roster() {
     return this.start.players;
   }

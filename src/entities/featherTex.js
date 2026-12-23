@@ -1,6 +1,6 @@
 // 羽毛贴图：片状羽（正羽 / 覆羽 / 飞羽 / 尾羽 / 丝羽）画进一张图集，另有平铺的绒羽与皮肤纹理。
 import * as THREE from 'three';
-import { RNG, TAU, clamp, lerp } from '../core/math.js';
+import { RNG, clamp } from '../core/math.js';
 
 export const CELL = {
   contour: [0, 0, 0.25, 0.25],

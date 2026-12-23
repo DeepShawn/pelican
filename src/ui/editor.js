@@ -2,11 +2,11 @@
 import { h, add, clear, icon, seg, step, toggle, slider, row } from './dom.js';
 import { relief, strokeRoute, startMark, MAP_HALF, profile, gradeColor } from './map.js';
 import { store } from './store.js';
-import { Track, centerline, strokeToPoints, simplify, defaultDef, encodeTrack } from '../world/track.js';
+import { Track, centerline, strokeToPoints, simplify, defaultDef } from '../world/track.js';
 import { trackStats, goodRandom } from '../world/tracks.js';
 import { BIOMES, SURFACES, DRAW_HALF } from '../world/biomes.js';
 import { TOD, WEATHER } from '../gfx/sky.js';
-import { clamp, lerp, mod, smooth } from '../core/math.js';
+import { clamp, mod } from '../core/math.js';
 
 const cap = (o) => Object.entries(o).map(([k, v]) => [k, v.name]);
 const SW = {
@@ -22,7 +22,6 @@ export class Editor {
     this.app = app;
     this.id = o.id || null;
     this.from = o.from || (() => app.go('home'));
-    const m = store.me;
     this.def = defaultDef({
       name: '',
       biome: 'coast',
@@ -31,7 +30,6 @@ export class Editor {
       ...(o.def ? JSON.parse(JSON.stringify(o.def)) : {}),
     });
     if (!this.id && o.def) this.def.name = o.keep ? o.def.name : `${o.def.name} 改`.slice(0, 12);
-    void m;
     this.tool = o.def?.pts?.length ? 'edit' : 'draw';
     this.hist = [];
     this.fut = [];
@@ -367,7 +365,8 @@ export class Editor {
     if (/INPUT|TEXTAREA/.test(e.target?.tagName || '') || this.app.ui.modal) return;
     const c = e.ctrlKey || e.metaKey;
     if (c && e.code === 'KeyZ') {
-      e.shiftKey ? this.redo() : this.undo();
+      if (e.shiftKey) this.redo();
+      else this.undo();
       e.preventDefault();
     } else if (c && e.code === 'KeyY') {
       this.redo();

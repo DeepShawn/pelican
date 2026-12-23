@@ -1,5 +1,5 @@
 // 输入：键盘、触屏、手柄统一成一份指令。
-import { clamp, damp, sat } from '../core/math.js';
+import { clamp } from '../core/math.js';
 
 export class Input {
   constructor(el) {

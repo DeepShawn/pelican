@@ -516,7 +516,6 @@ function buildBody(q) {
   const card = (s, th, L, W, cell, lift, seg, shade, jit) => {
     const rows = seg + 1,
       base = surf(s, th),
-      w0 = wt(s),
       dth = W / 2 / Math.max(at(s).a, 0.03);
     const rw = region(base, th, s);
     if (rw[7] > 0.7) return;
@@ -527,7 +526,7 @@ function buildBody(q) {
         u = j * 2 - 1;
       const lf = 0.0015 + lift * L * Math.pow(t, 1.4) + (1 - Math.abs(u)) * 0.002;
       const thh = th + u * dth * ((at(Math.max(0, s)).a / Math.max(at(Math.max(q2, 0.0)).a, 0.02)) * 0.5 + 0.5) + jit * t;
-      const p = q2 > 0.012 ? surf(q2, thh, lf) : surf(0.012, thh, lf).add(V(0, -0.02 * 0, 1).multiplyScalar(0.012 - q2));
+      const p = q2 > 0.012 ? surf(q2, thh, lf) : surf(0.012, thh, lf).add(V(0, 0, 1).multiplyScalar(0.012 - q2));
       const n = nor(Math.max(q2, 0.012), thh)
         .addScaledVector(V(u, 0, 0).applyAxisAngle(V(0, 0, 1), 0), 0)
         .normalize();
@@ -688,7 +687,6 @@ function buildBody(q) {
       );
     });
   // ---------- 翼 ----------
-  const upW = V(0, 1, 0);
   for (const [sd, K] of [
     [1, 'R'],
     [-1, 'L'],
@@ -882,8 +880,7 @@ function buildBody(q) {
     });
     // 肩羽，盖住翼根与躯干的接缝
     for (let i = 0; i < 16; i++) {
-      const f = i / 15,
-        x = lerp(X0 - 0.045, X0 + 0.1, (i % 4) / 3),
+      const x = lerp(X0 - 0.045, X0 + 0.1, (i % 4) / 3),
         z = lerp(Z - 0.045, Z + 0.055, Math.floor(i / 4) / 3);
       feather(
         x,
@@ -1431,7 +1428,6 @@ export class Pelican {
     this.species = species;
     this.uPal = { value: PAL_KEYS.map((k) => new THREE.Vector3(...S(sp[k]))) };
     const T = assets.tex;
-    const wet = { value: 0 };
     this.uInk = { value: 0 };
     this.mat = patch(
       new THREE.MeshStandardMaterial({
@@ -1849,7 +1845,6 @@ export class Pelican {
         to = B['toe' + K2];
       this._child(h);
       const ang = cr + (sd > 0 ? 0 : Math.PI);
-      const dn = -Math.cos(ang);
       let fp = 0.1 + 0.24 * Math.sin(ang + 0.5) * (0.5 + 0.5 * eff) - 0.1 * tk;
       const ped = sd > 0 ? bike.pedR : bike.pedL;
       const FT = this._ft || (this._ft = V());

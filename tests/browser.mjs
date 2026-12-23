@@ -1,0 +1,291 @@
+// 真实浏览器测试（需要 Playwright）。node tests/browser.mjs race|editor|online
+// 渲染改为按需进行，由测试推进比赛时间，这样没有显卡也能很快跑完。
+import { spawn } from 'child_process';
+import { createRequire } from 'module';
+import { join } from 'path';
+import { pathToFileURL } from 'url';
+import { root, ok, done } from './lib.mjs';
+
+let pw;
+for (const from of [join(root, 'package.json'), '/usr/lib/node_modules/x.js', '/usr/local/lib/node_modules/x.js'])
+  try {
+    pw ??= createRequire(from)('playwright');
+  } catch {}
+if (!pw) {
+  console.log('没有安装 Playwright，跳过浏览器测试（npm i -D playwright && npx playwright install chromium）');
+  process.exit(0);
+}
+const FILE = pathToFileURL(join(root, 'index.html')).href;
+const browser = await pw.chromium.launch({
+  args: [
+    '--use-gl=angle',
+    '--use-angle=swiftshader',
+    '--enable-unsafe-swiftshader',
+    '--ignore-gpu-blocklist',
+    '--disable-background-timer-throttling',
+    '--disable-renderer-backgrounding',
+    '--disable-backgrounding-occluded-windows',
+  ],
+});
+const errors = [];
+async function open(url = FILE, hash = '') {
+  const c = await browser.newContext({ viewport: { width: 960, height: 540 } });
+  const p = await c.newPage();
+  p.on('pageerror', (e) => errors.push(e.message));
+  p.on('console', (m) => m.type() === 'error' && errors.push(m.text().slice(0, 300)));
+  await p.goto(`${url}?q=low${hash}`, { waitUntil: 'commit' });
+  return p;
+}
+const screen = (p, s) =>
+  p.waitForFunction((k) => window.__app && !__app.busy && (__app.state === k || document.body.dataset.screen === k), s, {
+    timeout: 90000,
+  });
+const freeze = (p) => p.evaluate(() => (__app.frame = () => {}));
+const loaded = async (p, mode) => {
+  await p.waitForFunction((m) => __app.session?.mode === m && !__app.busy, mode, { timeout: 90000 });
+};
+/** 不渲染，只推进比赛 */
+const run = (p, sec) =>
+  p.evaluate(
+    (n) => {
+      for (let i = 0; i < n && __app.session; i++) {
+        __app.session.update(1 / 30);
+        __app.hud.update(1 / 30);
+        __app.input.flush();
+      }
+    },
+    Math.round(sec * 30),
+  );
+const S = (p, f) => p.evaluate(`(() => { const S = __app.session, me = S?.me, s = me?.sim; return ${f}; })()`);
+const until = async (p, f, max = 200, step = 6) => {
+  for (let t = 0; t < max; t += step) {
+    await run(p, step);
+    if (await S(p, f)) return true;
+  }
+  return false;
+};
+const loop = (o) => ({
+  v: 1,
+  name: '测试短圈',
+  pts: [
+    [-150, -190],
+    [-40, -160],
+    [-20, -60],
+    [-120, -10],
+    [-240, -40],
+    [-260, -130],
+  ],
+  elev: null,
+  closed: true,
+  biome: 'coast',
+  seed: 297,
+  width: 7,
+  surface: 'asphalt',
+  tod: 'noon',
+  weather: 'clear',
+  laps: 1,
+  ramps: true,
+  ...o,
+});
+
+async function race() {
+  const p = await open();
+  await screen(p, 'home');
+  ok(true, '打开后直接进入首页');
+  await freeze(p);
+  await p.click('text=竞速');
+  await screen(p, 'setup');
+  ok((await p.locator('.setup canvas').count()) >= 3, '选路线页列出内置路线');
+  await p.evaluate((d) => __app.ride({ mode: 'race', def: d, laps: 1, ai: 4, level: 1, items: true }), loop());
+  await loaded(p, 'race');
+  await run(p, 9);
+  ok(await S(p, "S.phase === 'race' && s.v < 1"), '倒计时后发车，不踩就不走');
+  await p.keyboard.down('KeyW');
+  await run(p, 4);
+  await p.keyboard.up('KeyW');
+  ok((await S(p, 's.v')) > 5, '按住 W 骑起来', `${((await S(p, 's.v')) * 3.6).toFixed(0)} km/h`);
+  await p.evaluate(() => (__app.session.auto = true));
+  ok(await until(p, "S.phase === 'done' || __app.state === 'results'"), '跑完全程');
+  await run(p, 7);
+  await p.waitForSelector('.results .res li', { timeout: 10000 });
+  ok((await p.locator('.results .res li').count()) === 5, '结算列出 5 名骑手', await p.textContent('.results h2'));
+
+  await p.evaluate((d) => __app.ride({ mode: 'trial', def: d, laps: 1 }), loop());
+  await loaded(p, 'trial');
+  await p.evaluate(() => (__app.session.auto = true));
+  ok(await until(p, "__app.state === 'results'"), '计时赛跑完', await p.textContent('.results h2'));
+  await p.click('text=再来一局');
+  await loaded(p, 'trial');
+  ok(await S(p, '!!S.ghost'), '第二次有自己的幽灵陪跑');
+
+  await p.evaluate((d) => __app.ride({ mode: 'free', def: d }), loop({ tod: 'dusk' }));
+  await loaded(p, 'free');
+  await run(p, 2);
+  await p.keyboard.press('KeyZ');
+  await run(p, 25);
+  ok((await S(p, 's.prog')) > 100, '休闲模式可以自动骑行', `${(await S(p, 's.prog')).toFixed(0)} m`);
+  await p.keyboard.press('KeyT');
+  await p.keyboard.press('Escape');
+  await p.waitForSelector('text=继续', { timeout: 5000 });
+  ok(await p.evaluate(() => __app.session.paused), 'Esc 暂停');
+}
+
+async function editor() {
+  const p = await open();
+  await screen(p, 'home');
+  await freeze(p);
+  await p.evaluate(() => __app.go('editor'));
+  await p.waitForSelector('.emap');
+  await p.waitForTimeout(400);
+  const b = await p.locator('.emap').boundingBox();
+  const cx = b.x + b.width / 2;
+  const cy = b.y + b.height / 2;
+  const P = Array.from({ length: 80 }, (_, i) => {
+    const a = (i / 79) * 6.2;
+    const r = 110 + 30 * Math.sin(a * 3);
+    return [cx + Math.cos(a) * r * 1.3, cy + Math.sin(a) * r];
+  });
+  await p.mouse.move(...P[0]);
+  await p.mouse.down();
+  for (const q of P) await p.mouse.move(...q);
+  await p.mouse.up();
+  await p.waitForTimeout(300);
+  const info = () =>
+    p.evaluate(() => ({
+      n: __app.editor.def.pts.length,
+      closed: __app.editor.def.closed,
+      len: __app.editor.track?.len || 0,
+      bad: __app.editor.bad,
+      elev: __app.editor.def.elev,
+    }));
+  const a = await info();
+  ok(
+    a.closed && a.n > 6 && a.len > 500 && !a.bad,
+    '用鼠标画一圈，立刻生成闭合路线',
+    `${a.n} 个控制点，${(a.len / 1000).toFixed(2)} km`,
+  );
+  const e = await p.locator('.epf').boundingBox();
+  await p.mouse.move(e.x + e.width * 0.4, e.y + e.height * 0.6);
+  await p.mouse.down();
+  await p.mouse.move(e.x + e.width * 0.4, e.y + 14, { steps: 5 });
+  await p.mouse.up();
+  await p.waitForTimeout(200);
+  ok(
+    (await info()).elev?.some((v) => v > 3),
+    '在海拔图上拖一下就能堆出山坡',
+  );
+  await p.keyboard.press('Control+z');
+  await p.waitForTimeout(150);
+  ok(!(await info()).elev?.some((v) => v > 3), 'Ctrl+Z 撤销');
+  await p.keyboard.press('Control+y');
+  await p.fill('.eside .tx', '测试弯道');
+  await p.click('text=保存');
+  await p.waitForTimeout(200);
+  ok(
+    (await p.evaluate(() => localStorage.getItem('tour-de-pelican:routes') || '')).includes('测试弯道') ||
+      (await p.evaluate(() => JSON.parse(localStorage.getItem('tour-de-pelican:routes') || '[]').length)) === 1,
+    '路线存进"我的路线"',
+  );
+  await p.click('text=试骑');
+  await loaded(p, 'free');
+  await p.evaluate(() => (__app.session.auto = true));
+  await run(p, 14);
+  ok(
+    (await S(p, 's.prog')) > 40 && (await S(p, 's.onRoad')),
+    '自己画的路马上能骑',
+    `骑了 ${(await S(p, 's.prog')).toFixed(0)} m`,
+  );
+  // 分享链接：换一个全新的浏览器打开
+  const code = await p.evaluate(() => __app.codec.encodeTrack(__app.lastRide.def));
+  const q = await open(FILE, `#t=${code}`);
+  await q.waitForFunction(() => window.__app && !__app.busy && document.body.innerText.includes('测试弯道'), null, {
+    timeout: 90000,
+  });
+  ok(true, '朋友打开分享链接能看到同一条路线', `${code.length} 个字符`);
+}
+
+async function online() {
+  const port = 20000 + Math.floor(Math.random() * 2000);
+  const srv = spawn(process.execPath, [join(root, 'server.mjs'), String(port)], { stdio: ['ignore', 'pipe', 'inherit'] });
+  try {
+    await new Promise((r) => srv.stdout.once('data', r));
+    const url = `http://localhost:${port}/`;
+    const [A, B] = await Promise.all([open(url), open(url)]);
+    await Promise.all([screen(A, 'home'), screen(B, 'home')]);
+    await Promise.all([freeze(A), freeze(B)]);
+    for (const [p, name] of [
+      [A, '阿鹈'],
+      [B, '小鹕'],
+    ]) {
+      await p.click('text=联机对抗');
+      await p.fill('input[aria-label="名字"]', name);
+      await p.click('.way button:has-text("本机服务器")');
+    }
+    await A.click('text=新建房间');
+    const code = await A.textContent('.codebox b');
+    await B.fill('.code', code);
+    await B.click('.cr .btn');
+    await B.waitForSelector('.codebox b', { timeout: 15000 });
+    ok((await A.evaluate(() => __app.net.lobby.players.length)) === 2, '凭房间码进房', code);
+    await A.evaluate((d) => __app.net.set({ track: __app.codec.encodeTrack(d), laps: 1, ai: 1 }), loop());
+    await A.waitForTimeout(300);
+    await B.click('text=准备好了');
+    await A.waitForTimeout(300);
+    await A.click('text=开赛');
+    await Promise.all([loaded(A, 'online'), loaded(B, 'online')]);
+    await Promise.all([A, B].map((p) => p.waitForFunction(() => __app.session.phase !== 'wait', null, { timeout: 60000 })));
+    ok(true, '两边都加载完才一起发车');
+    const both = async (sec) => {
+      for (let t = 0; t < sec; t += 0.5) {
+        await Promise.all([run(A, 0.5), run(B, 0.5)]);
+        await A.waitForTimeout(12);
+      }
+    };
+    await both(6);
+    await Promise.all([A, B].map((p) => p.evaluate(() => (__app.session.auto = true))));
+    await both(9);
+    const at = (p) => S(p, 'S.R.map((e) => [e.name, e.sim.prog])').then(Object.fromEntries);
+    const [a, b] = [await at(A), await at(B)];
+    const names = Object.keys(a);
+    ok(
+      names.length === 3 && names.every((n) => Math.abs(a[n] - b[n]) < 14) && a['阿鹈'] > 25,
+      '两块屏幕上每个人的位置一致',
+      names.map((n) => `${n} ${a[n].toFixed(0)}/${b[n].toFixed(0)} m`).join('，'),
+    );
+    await A.evaluate(() => {
+      const e = __app.session.me;
+      e.sim.item = 'ink';
+      __app.session.useItem(e);
+    });
+    await both(1.5);
+    ok((await S(B, 's.ink')) > 0 || (await S(B, 's.prog')) < (await S(A, 's.prog')), '道具能打到对方');
+    let fin = false;
+    for (let i = 0; i < 30 && !fin; i++) {
+      await both(5);
+      fin = (await Promise.all([A, B].map((p) => p.evaluate(() => __app.state === 'results')))).every(Boolean);
+    }
+    ok(fin, '双方都看到结算');
+    const order = (p) => S(p, 'S.result().list.map((r) => r.name).join()');
+    ok((await order(A)) === (await order(B)), '两边名次一致', await order(A));
+    await B.click('text=回到房间');
+    await A.click('text=回到房间');
+    await Promise.all([screen(A, 'lobby'), screen(B, 'lobby')]);
+    ok(true, '可以回到房间再来一局');
+    await A.evaluate(() => __app.leaveNet());
+    await B.waitForFunction(() => __app.net?.host, null, { timeout: 10000 });
+    ok(true, '房主离开后对方接任房主');
+  } finally {
+    srv.kill();
+  }
+}
+
+const part = process.argv[2] || 'race';
+console.log({ race: '竞速、计时与休闲', editor: '画路线与分享', online: '两人联机' }[part]);
+try {
+  await { race, editor, online }[part]();
+} catch (e) {
+  ok(false, '流程中断', e.message.split('\n')[0].slice(0, 300));
+}
+ok(!errors.length, '全程没有报错', errors.slice(0, 3).join(' | '));
+await browser.close();
+done();

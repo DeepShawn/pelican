@@ -55,8 +55,7 @@ export class Rig {
   update(dt, r, ground, o = {}) {
     dt = Math.min(dt, 0.06);
     this.t += dt;
-    const c = this.cam,
-      s = r.sim,
+    const s = r.sim,
       v = s.v,
       key = o.view || VIEWS[this.view].key;
     const P = r.pos;

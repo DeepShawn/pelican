@@ -1,6 +1,5 @@
 // 入口：渲染器、状态切换、主循环、自适应分辨率。
 import * as THREE from 'three';
-import { G } from './gfx/shared.js';
 import { TexGen } from './gfx/texgen.js';
 import { Sky, TOD, WEATHER } from './gfx/sky.js';
 import { Post } from './gfx/post.js';
@@ -11,14 +10,13 @@ import { TRACKS } from './world/tracks.js';
 import { decodeTrack, encodeTrack } from './world/track.js';
 import { Input } from './game/input.js';
 import { Session } from './game/session.js';
-import { VIEWS } from './game/camera.js';
 import { Audio } from './audio/audio.js';
 import { Hud } from './ui/hud.js';
 import { UI } from './ui/screens.js';
 import { Editor } from './ui/editor.js';
 import { store } from './ui/store.js';
 import { h } from './ui/dom.js';
-import { clamp, damp, smooth } from './core/math.js';
+import { clamp } from './core/math.js';
 
 const SAY = ['叮铃！', '借过！', '好险！', '漂亮！', '嘎！'];
 const nap = () =>
@@ -282,10 +280,8 @@ class App {
     return S;
   }
   _hints() {
-    const k = 'hint';
     if (this.hinted) return;
     this.hinted = 1;
-    void k;
     const L = this.input.touch.active
       ? ['左下角左右滑动转向，车会自己往前走', '翅膀键起跳，空中再按就扑翼', '红点是明信片机位，骑过去自动拍照']
       : ['W 踩踏，A D 转向，Shift 冲刺', '空格起跳，空中连按扑翼，按住滑翔', 'C 换视角，F 拍照，Z 自动骑行，Esc 菜单'];
@@ -871,7 +867,3 @@ else {
     fatal('启动失败', String(e.message || e));
   });
 }
-void G;
-void VIEWS;
-void damp;
-void smooth;

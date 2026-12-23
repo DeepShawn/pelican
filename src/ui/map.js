@@ -1,7 +1,7 @@
 // 地图：晕渲地形底图、路线绘制、缩略图与海拔剖面。编辑器、路线卡片、载入画面与小地图共用。
 import { BIOMES } from '../world/biomes.js';
 import { centerline } from '../world/track.js';
-import { clamp, lerp, sat, smooth, mod } from '../core/math.js';
+import { clamp, lerp, sat } from '../core/math.js';
 
 export const MAP_HALF = 900;
 // 每种地貌一套印刷地图色：低地 → 丘陵 → 高地 → 顶部；浅水 → 深水

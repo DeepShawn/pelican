@@ -1,7 +1,7 @@
 // 拾取物：小鱼（得分 + 回体力）与玻璃浮球（道具）。以及赛道上的投射物：水炮、海蜇。
 import * as THREE from 'three';
-import { patch, G } from '../gfx/shared.js';
-import { TAU, clamp, lerp, smooth, RNG } from '../core/math.js';
+import { patch } from '../gfx/shared.js';
+import { TAU, lerp, smooth } from '../core/math.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 export function fishGeo() {
@@ -88,7 +88,7 @@ export class Pickups {
     const t = world.track;
     this.group = new THREE.Group();
     world.group.add(this.group);
-    const M = (this.M = new THREE.Matrix4());
+    this.M = new THREE.Matrix4();
     this.Z = new THREE.Matrix4().makeScale(0, 0, 0);
     this.fish = t.fish.map((f) => {
       const p = t.pos(t.wrapS(f.s), f.lat, {});

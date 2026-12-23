@@ -1,9 +1,8 @@
 // 环境道具：聚落、地标、船、电线杆、风车、护栏外的赛事布置、观众、鸟群。位置全部由种子决定，各端一致。
 import * as THREE from 'three';
 import { patch, G } from '../gfx/shared.js';
-import { RNG, clamp, lerp, smooth, sat, TAU } from '../core/math.js';
+import { RNG, clamp, lerp, TAU } from '../core/math.js';
 import { merge, propMaterial } from './road.js';
-import { DRAW_HALF } from './biomes.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const S = (h) => {
@@ -584,7 +583,7 @@ const LAND = {
   },
 };
 
-function houseMat(tg, q) {
+function houseMat(tg) {
   const t = tg.array(['wall', 'roof', 'wood', 'stone'], 512);
   return patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 }), {
     key: 'house',
@@ -760,8 +759,7 @@ export class Props {
           {
             min: hw + 12,
             max: 60,
-            score: (x, z, h) =>
-              10 - T.slopeAt(x, z) * 60 + (this.marks.some((q) => Math.hypot(q.x - x, q.z - z) < 260) ? -80 : 0),
+            score: (x, z) => 10 - T.slopeAt(x, z) * 60 + (this.marks.some((q) => Math.hypot(q.x - x, q.z - z) < 260) ? -80 : 0),
           },
           200,
         );
@@ -803,7 +801,6 @@ export class Props {
       const y = o.bridge ? o.py : T.heightAt(o.px, o.pz);
       if (o.over) continue;
       let bad = false;
-      const q2 = {};
       if (T.roadDist(o.px, o.pz) < hw + 0.8 && !o.bridge) bad = true;
       if (bad) continue;
       this.lamps.push({ x: o.px, y, z: o.pz, yaw: Math.atan2(-(o.x - o.px), -(o.z - o.pz)) });
@@ -823,7 +820,7 @@ export class Props {
       q = this.app.q.crowd;
     this.crowd = [];
     this.barriers = [];
-    const put = (s, lat, dense) => {
+    const put = (s, lat) => {
       t.pos(t.wrapS(s), lat, o);
       if (o.bridge || Math.abs(o.over)) return;
       const y = Math.max(T.heightAt(o.px, o.pz), -5);
@@ -838,7 +835,7 @@ export class Props {
       });
     };
     const zone = (s0, s1, n) => {
-      for (let i = 0; i < n * q; i++) put(r.range(s0, s1), r.sign() * (hw + 2.35 + Math.abs(r.gauss()) * 0.9), 1);
+      for (let i = 0; i < n * q; i++) put(r.range(s0, s1), r.sign() * (hw + 2.35 + Math.abs(r.gauss()) * 0.9));
     };
     const F = t.closed ? 0 : t.finishS,
       St = t.startS;
@@ -868,8 +865,8 @@ export class Props {
   }
 
   build() {
-    const { app, w } = this;
-    this.hm = houseMat(app.tg, app.q);
+    const { app } = this;
+    this.hm = houseMat(app.tg);
     this.disp.push(this.hm);
     this.pm = propMaterial();
     this.disp.push(this.pm);
@@ -1327,7 +1324,7 @@ export class Props {
     const pg = new THREE.PlaneGeometry(2.1, 0.66);
     pg.rotateY(Math.PI / 2);
     pg.translate(0, 0.57, 0);
-    const mk = (sd) =>
+    const mk = () =>
       patch(new THREE.MeshStandardMaterial({ map: tx, roughness: 0.7, side: THREE.DoubleSide }), {
         key: 'ad',
         vHead: 'varying vec2 vAd;',
@@ -1653,7 +1650,6 @@ export class Props {
         const dx = o2.px - o.px,
           dz = o2.pz - o.pz,
           D = Math.hypot(dx, dz);
-        const q = new THREE.Quaternion().setFromAxisAngle(V(-dz, 0, dx).normalize(), 0);
         L.push({ x: o.px, y: ya, z: o.pz, dx, dy: yb - ya, dz, D });
       }
     }

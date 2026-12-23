@@ -1,16 +1,17 @@
 // 一局骑行：休闲 / 竞速 / 计时 / 联机共用的流程与规则。
 import * as THREE from 'three';
-import { clamp, lerp, damp, sat, smooth, wrapAngle, mod, RNG, TAU } from '../core/math.js';
+import { clamp, lerp, damp, sat, smooth, wrapAngle, RNG, TAU } from '../core/math.js';
 import { G } from '../gfx/shared.js';
-import { Sim, interact, TUNE } from './physics.js';
+import { Sim, interact } from './physics.js';
 import { Brain, LEVELS, NAMES } from './ai.js';
 import { Rider } from '../entities/rider.js';
 import { Rig, VIEWS } from './camera.js';
 import { Pickups } from './pickups.js';
-import { ITEMS, ITEM_KEYS, roll } from './items.js';
+import { ITEMS, roll } from './items.js';
 import { RemoteSim, pack } from './remote.js';
 import { Particles, Ambient, Trails, PT } from '../fx/particles.js';
 import { SPECIES } from '../entities/pelican.js';
+import { medalTimes } from '../world/tracks.js';
 
 const DT = 1 / 120,
   V = () => new THREE.Vector3();
@@ -337,10 +338,10 @@ export class Session {
     for (const e of this.R) e.rider.update(dt, a, this.cam);
     if (this.ghost) this._ghostStep(dt);
     this._fx(dt);
-    this.fx.update(dt, this.cam);
+    this.fx.update(dt);
     this.trails.update();
     this._camera(dt, cmd);
-    this._look(dt);
+    this._look();
     this.w.update(dt, this.cam, me.rider.pos);
     this._post(dt);
     this._netTick(dt);
@@ -542,7 +543,7 @@ export class Session {
       }
     }
     if (this.mode === 'free' || this.mode === 'demo') {
-      this._freeRules(dt);
+      this._freeRules();
       return;
     }
     for (const e of this.R) {
@@ -719,7 +720,7 @@ export class Session {
       return { ...c, i, x: p.px, y: p.py, z: p.pz, got: false };
     });
   }
-  _freeRules(dt) {
+  _freeRules() {
     if (!this.cards || this.mode !== 'free') return;
     const s = this._me.sim;
     for (const c of this.cards)
@@ -733,12 +734,7 @@ export class Session {
   // ---------- 计时：幽灵 ----------
   _loadGhost() {
     const g = this.o.ghost;
-    const T = this.w.track;
-    let ref = 0;
-    const vm = 12.6;
-    for (let i = 0; i < T.n; i++) ref += T.ds / Math.min(T.vmax[i] * 0.93, vm * (1 - clamp(T.grade[i] * 4.2, -0.35, 0.55)));
-    ref = ref * this.laps * (this.total / (T.len * this.laps)) + 3;
-    this.medals = [ref * 0.94, ref, ref * 1.08];
+    this.medals = medalTimes(this.w.track, this.laps);
     this.rec = [];
     this.recT = 0;
     if (!g) return;
@@ -851,7 +847,7 @@ export class Session {
               fx.splash(s.x, s.y + 0.3, s.z, 1.5);
               au?.splash(vol);
             } else {
-              au?.crash(vol, v.v);
+              au?.crash(vol);
               for (let i = 0; i < 8; i++) fx.dust(s.x, s.y, s.z, s.vx, s.vz, 1.1, DUST[s.surf] || [0.4, 0.38, 0.35]);
             }
             fx.feathers(s.x, s.y + 1, s.z, 16, s.vx, s.vz, fcol);
@@ -1084,8 +1080,6 @@ export class Session {
       return;
     }
     if (this.phase === 'intro' || this.phase === 'wait') {
-      const T = this.w.track;
-      void T;
       const u = this.phase === 'wait' ? 0 : 1 - this.introT / (this.mode === 'online' ? 1.2 : 4.2),
         s = me.rider.pos;
       const a = me.rider.yaw + (this.isd ??= this._introSide()) * (2.6 - u * 1.9),
@@ -1142,9 +1136,8 @@ export class Session {
     }
     this.rig.update(dt, me.rider, g, { lookBack: cmd?.back });
   }
-  _look(dt) {
+  _look() {
     // 其他骑手经过时扭头看；完赛后看镜头
-    const me = this._me;
     for (const e of this.R) {
       let t = null;
       if (this.orbit || this.phase === 'done' || this.phase === 'intro') {
@@ -1212,35 +1205,39 @@ export class Session {
     this.netT0 = 0;
     this.sendT = 0;
     const by = (id) => this.R.find((e) => e.id === id);
+    // 只接受本人（或房主替电脑骑手）发来的消息
+    const own = (id, from) => (N.owns(from, id) ? by(id) : null);
     N.on('st', (d, from) => {
       for (const [id, a] of d) {
-        const e = by(id);
+        const e = own(id, from);
         if (e && e.remote) e.sim.push(a, this.t);
       }
     });
     N.on('box', (i) => this.pk.takeBox(i));
-    N.on('shot', ([o, id, s, lat, v]) => {
-      const e = by(o);
-      this.pk.shoot(e?.sim, s, lat, v, id);
-      if (e) {
-        e.rider.jawT = 0.5;
-        if (e.rider.dist < 60) this.app.audio?.item('cannon', 0.6);
-      }
+    N.on('shot', ([o, id, s, lat, v], from) => {
+      const e = own(o, from);
+      if (!e) return;
+      this.pk.shoot(e.sim, s, lat, v, id);
+      e.rider.jawT = 0.5;
+      if (e.rider.dist < 60) this.app.audio?.item('cannon', 0.6);
     });
-    N.on('jelly', ([o, id, s, lat]) => this.pk.drop(by(o)?.sim, s, lat, id));
+    N.on('jelly', ([o, id, s, lat], from) => {
+      const e = own(o, from);
+      if (e) this.pk.drop(e.sim, s, lat, id);
+    });
     N.on('gone', (id) => this.pk.removeById(id));
-    N.on('area', ([k, o]) => {
-      const e = by(o);
+    N.on('area', ([k, o], from) => {
+      const e = own(o, from);
       if (e) this._area(k, e);
     });
-    N.on('hit', ([v, b, k]) => {
-      const a = by(v),
-        c = by(b);
-      if (c?.me && a) {
+    N.on('hit', ([v, b], from) => {
+      const a = own(v, from);
+      if (!a) return;
+      if (by(b)?.me) {
         this.say('note', `命中 ${a.name}`);
         this.app.audio?.got();
       }
-      if (a) this.fx.splash(a.sim.x, a.sim.y + 0.3, a.sim.z, 0.8);
+      this.fx.splash(a.sim.x, a.sim.y + 0.3, a.sim.z, 0.8);
     });
     N.on('left', (id) => {
       const e = by(id);

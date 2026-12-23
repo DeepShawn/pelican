@@ -1,9 +1,9 @@
 // 菜单各页：首页、选路线、车库、联机大厅、结算、暂停、设置、拍照、相册、载入。
-import { h, add, clear, icon, itemIcon, seg, step, toggle, slider, row } from './dom.js';
+import { h, add, clear, icon, seg, step, toggle, slider, row } from './dom.js';
 import { thumb, profile, gradeColor, fit, strokeRoute, startMark, reliefWindow } from './map.js';
 import { store } from './store.js';
-import { TRACKS, trackStats } from '../world/tracks.js';
-import { Track, encodeTrack, decodeTrack, centerline, randomTrack, defaultDef } from '../world/track.js';
+import { TRACKS, trackStats, medalTimes } from '../world/tracks.js';
+import { Track, encodeTrack, decodeTrack, centerline } from '../world/track.js';
 import { BIOMES, SURFACES } from '../world/biomes.js';
 import { TOD, WEATHER } from '../gfx/sky.js';
 import { SPECIES, HATS } from '../entities/pelican.js';
@@ -11,9 +11,8 @@ import { BIKES, PAINTS } from '../entities/bike.js';
 import { HAT_COL } from '../entities/rider.js';
 import { LEVELS, NAMES } from '../game/ai.js';
 import { KINDS, MAX, available, newCode, cleanCode, Net } from '../net/net.js';
-import { ITEMS, ITEM_KEYS } from '../game/items.js';
 import { PRESETS } from '../core/quality.js';
-import { clamp, fmtTime, lerp } from '../core/math.js';
+import { clamp, fmtTime } from '../core/math.js';
 
 const css = (c) => `rgb(${c.map((v) => Math.round(255 * Math.pow(clamp(v, 0, 1), 1 / 2.2))).join()})`;
 const km = (m) => (m < 995 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(m < 9950 ? 2 : 1)} km`);
@@ -27,6 +26,7 @@ export function info(def) {
     const t = new Track(def, BIOMES[def.biome].make(def.seed));
     infos.set(k, {
       st: trackStats(t),
+      medals: (laps) => medalTimes(t, laps),
       pf: profile(t, 200),
       g: Float32Array.from({ length: 200 }, (_, i) => t.grade[Math.floor((i / 199) * (t.n - 1))]),
     });
@@ -624,11 +624,11 @@ export class UI {
         clear(rb);
         if (!(race && L.sub === 'trial')) return;
         const g = store.ghost(store.key({ ...d, tod: opt.tod, weather: opt.weather }, opt.laps));
-        const ref = st.time * opt.laps * (d.closed ? 1 : 0.97) + 3;
+        const [m1, m2, m3] = I.medals(opt.laps);
         add(rb, [
-          h('span', '金牌 ', h('b', fmtTime(ref * 0.965, 1))),
-          h('span', '银牌 ', h('b', fmtTime(ref * 1.03, 1))),
-          h('span', '铜牌 ', h('b', fmtTime(ref * 1.12, 1))),
+          h('span', '金牌 ', h('b', fmtTime(m1, 1))),
+          h('span', '银牌 ', h('b', fmtTime(m2, 1))),
+          h('span', '铜牌 ', h('b', fmtTime(m3, 1))),
           h('span.me', g ? ['我的纪录 ', h('b', fmtTime(g.t, 2))] : '还没有纪录'),
         ]);
       };
@@ -962,7 +962,6 @@ export class UI {
     );
     this.show(el, () => el.querySelector('.hd .icb').click(), 'lobby');
     const web = /^https?:$/.test(location.protocol) && !globalThis.claude?.use;
-    let tk = '';
     const paint = () => {
       const L = net.lobby;
       if (!L || this.cur !== el) return;
@@ -1112,20 +1111,17 @@ export class UI {
         ),
       ]);
       if (def) requestAnimationFrame(() => cv.getContext('2d').drawImage(thumb(def, 480, 240, { line: 5, pad: 30 }), 0, 0));
-      void tk;
     };
     net.onLobby = paint;
     net.onNote = (t) => this.toast(t);
     paint();
   }
   pickTrack(cur, done) {
-    let sel = null;
     const box = h(
       'div.pickt',
       routeList(
         '',
         (e) => {
-          sel = e.def;
           done(e.def);
           this.closeModal();
         },
@@ -1134,7 +1130,6 @@ export class UI {
     );
     this.dialog('选择路线', box, [['取消', () => {}]]);
     this.modal.firstChild.classList.add('wide');
-    void sel;
   }
 
   // ---------- 结算 ----------

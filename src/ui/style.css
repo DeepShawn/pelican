@@ -1795,13 +1795,18 @@ kbd {
 }
 .feed {
   position: absolute;
-  left: 0;
-  right: 0;
-  bottom: calc(104px + var(--b));
+  left: calc(26px + var(--l));
+  bottom: calc(120px + var(--b));
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   gap: 4px;
+}
+/* 触屏时左下角是转向区，提示放到正中 */
+.is-touch .feed {
+  left: 0;
+  right: 0;
+  align-items: center;
 }
 .feed p {
   background: rgba(16, 36, 44, 0.68);
@@ -2317,6 +2322,9 @@ kbd {
     height: 44px;
   }
   .feed {
+    bottom: calc(108px + var(--b));
+  }
+  .is-touch .feed {
     bottom: calc(66px + var(--b));
   }
   .pbox {

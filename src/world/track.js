@@ -1,10 +1,12 @@
 // 赛道：把玩家手绘的控制点变成可骑行的 3D 中心线。
 //  控制点 → 向心 Catmull-Rom → 等距重采样 → 曲率限制 → 自相交检测（自动立交）→ 纵坡限制 → 超高 → 赛车线
-import { clamp, sat, lerp, smooth, mod, catmull, RNG, hypot2, wrapAngle } from '../core/math.js';
+import { clamp, lerp, smooth, mod, catmull, RNG, hypot2, wrapAngle } from '../core/math.js';
 import { SURFACES } from './biomes.js';
 
 const G9 = 9.81;
 const MIN_R = 8.5; // 最小转弯半径（米）
+const MIN_GAP = 13; // 并行路段的最小中心距（米）
+const TRIM = 12; // 削弯时控制点最多挪动的距离（米）
 export const CLEAR = 5.8; // 立交净空
 
 // ---------- 序列化：路线分享码 ----------
@@ -176,7 +178,7 @@ export function simplify(pts, eps) {
   return pts.filter((_, i) => keep[i]);
 }
 
-function resample(pts, ds, closed) {
+function resample(pts, ds, closed, count = 0) {
   const P = closed ? [...pts, pts[0]] : pts;
   let L = 0;
   const acc = [0];
@@ -184,7 +186,7 @@ function resample(pts, ds, closed) {
     L += hypot2(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]);
     acc.push(L);
   }
-  const n = Math.max(closed ? 8 : 3, Math.round(L / ds)),
+  const n = count || Math.max(closed ? 8 : 3, Math.round(L / ds)),
     st = L / (closed ? n : n - 1),
     out = [];
   let j = 0;
@@ -300,7 +302,215 @@ function pickStart(dense) {
   return [...dense.slice(i), ...dense.slice(0, i)];
 }
 
-/** 控制点 → 平滑等距中心线（2D） */
+/** 自相交检测：网格哈希 + 线段求交。xs、zs 为等距折线，minGap 为沿路最少相隔多少段才算交叉 */
+function selfCross(xs, zs, closed, minGap) {
+  const n = xs.length,
+    S = 12,
+    map = new Map(),
+    out = [];
+  const segs = closed ? n : n - 1;
+  for (let i = 0; i < segs; i++) {
+    const j = (i + 1) % n;
+    const cx = Math.floor((xs[i] + xs[j]) / 2 / S),
+      cz = Math.floor((zs[i] + zs[j]) / 2 / S);
+    for (let a = -1; a <= 1; a++)
+      for (let b = -1; b <= 1; b++)
+        for (const o of map.get(cell(cx + a, cz + b)) || []) {
+          let g = Math.abs(i - o);
+          if (closed) g = Math.min(g, n - g);
+          if (g < minGap) continue;
+          const oj = (o + 1) % n;
+          const rx = xs[j] - xs[i],
+            rz = zs[j] - zs[i],
+            sx = xs[oj] - xs[o],
+            sz = zs[oj] - zs[o],
+            d = rx * sz - rz * sx;
+          if (Math.abs(d) < 1e-6) continue;
+          const qx = xs[o] - xs[i],
+            qz = zs[o] - zs[i],
+            t = (qx * sz - qz * sx) / d,
+            u = (qx * rz - qz * rx) / d;
+          if (t >= 0 && t < 1 && u >= 0 && u < 1)
+            out.push({ a: o, b: i, x: xs[i] + rx * t, z: zs[i] + rz * t, sin: Math.abs(d) / (hypot2(rx, rz) * hypot2(sx, sz)) });
+        }
+    const k = cell(cx, cz);
+    if (!map.has(k)) map.set(k, []);
+    map.get(k).push(i);
+  }
+  return out;
+}
+const cell = (a, b) => (a + 4096) * 16384 + (b + 4096);
+
+/**
+ * 把画得太急的弯撑圆：弧长 L 的两点，直线距离不得小于半径 MIN_R 的圆上对应的弦长。
+ * 折返的尖角会被撑成"灯泡"形的回头弯。只动不合格的点，返回重新等距采样的折线。
+ */
+function roundOff(p, closed, ds) {
+  const M = Math.max(2, Math.floor((Math.PI * MIN_R) / 2 / ds));
+  const want = [];
+  for (let m = 1; m <= M; m++) want.push(2 * MIN_R * Math.sin(Math.min((m * ds) / MIN_R, Math.PI / 2)) * 0.995);
+  for (let it = 0; it < 200; it++) {
+    const N = p.length;
+    let worst = 0;
+    for (let i = 0; i < N; i++)
+      for (let m = 1; m <= M; m++) {
+        if (!closed && (i - m < 0 || i + m >= N)) break;
+        const ia = closed ? mod(i - m, N) : i - m,
+          ib = closed ? (i + m) % N : i + m,
+          a = p[ia],
+          b = p[ib];
+        let dx = b[0] - a[0],
+          dz = b[1] - a[1],
+          d = hypot2(dx, dz);
+        const miss = want[m - 1] - d;
+        if (miss <= 0) continue;
+        worst = Math.max(worst, miss / want[m - 1]);
+        if (d < 0.05) {
+          // 完全折返：借用到弯心方向的法线把两侧分开
+          dx = -(p[i][1] - a[1]);
+          dz = p[i][0] - a[0];
+          d = hypot2(dx, dz) || 1;
+        }
+        const f = (miss * 0.25) / d;
+        if (closed || ia > 1) {
+          a[0] -= dx * f;
+          a[1] -= dz * f;
+        }
+        if (closed || ib < N - 2) {
+          b[0] += dx * f;
+          b[1] += dz * f;
+        }
+      }
+    if (worst < 0.012) break;
+    if (it % 6 === 5) p = resample(p, ds, closed).pts;
+  }
+  return p;
+}
+
+/**
+ * 来回并行、贴得太近的两段路互相让开（例如顺着原路折返）。
+ * 真正交叉的地方不推，留给立交；推力沿路平滑，不会推出波浪。
+ */
+function spreadOut(p, closed, ds) {
+  const N = p.length,
+    S = MIN_GAP,
+    skip = Math.ceil((Math.PI * MIN_R + 8) / ds),
+    near = Math.round(60 / ds);
+  const w = [],
+    W = Math.round(14 / ds);
+  for (let k = -W; k <= W; k++) w.push(Math.exp((-2.5 * k * k) / (W * W)));
+  const home = p.map((v) => v.slice());
+  const at = (i) => (closed ? mod(i, N) : clamp(i, 0, N - 1));
+  let ex = [],
+    moved = false;
+  for (let it = 0; it < 26; it++) {
+    if (it % 5 === 0) {
+      ex = Array.from({ length: N }, () => null);
+      selfCross(
+        p.map((v) => v[0]),
+        p.map((v) => v[1]),
+        closed,
+        skip,
+      ).forEach((c, id) => {
+        for (const o of [c.a, c.b])
+          for (let k = -near; k <= near; k++) {
+            const i = at(o + k);
+            (ex[i] ||= new Set()).add(id);
+          }
+      });
+    }
+    const fx = new Float32Array(N),
+      fz = new Float32Array(N),
+      map = new Map();
+    let worst = 0;
+    for (let i = 0; i < N; i++) {
+      const cx = Math.floor(p[i][0] / S),
+        cz = Math.floor(p[i][1] / S);
+      let best = -1,
+        bd = MIN_GAP;
+      for (let a = -1; a <= 1; a++)
+        for (let b = -1; b <= 1; b++)
+          for (const o of map.get(cell(cx + a, cz + b)) || []) {
+            let g = i - o;
+            if (closed) g = Math.min(g, N - g);
+            if (g < skip) continue;
+            const d = hypot2(p[i][0] - p[o][0], p[i][1] - p[o][1]);
+            if (d < bd) {
+              bd = d;
+              best = o;
+            }
+          }
+      const k = cell(cx, cz);
+      if (!map.has(k)) map.set(k, []);
+      map.get(k).push(i);
+      if (best < 0) continue;
+      const i0 = p[at(i - 1)],
+        i1 = p[at(i + 1)],
+        j0 = p[at(best - 1)],
+        j1 = p[at(best + 1)];
+      const ux = i1[0] - i0[0],
+        uz = i1[1] - i0[1],
+        vx = j1[0] - j0[0],
+        vz = j1[1] - j0[1];
+      const c = (ux * vx + uz * vz) / (hypot2(ux, uz) * hypot2(vx, vz) || 1);
+      if (Math.abs(c) < 0.8) continue;
+      if (ex[i] && ex[best]) {
+        let same = false;
+        for (const id of ex[i])
+          if (ex[best].has(id)) {
+            same = true;
+            break;
+          }
+        if (same) continue;
+      }
+      let dx = p[best][0] - p[i][0],
+        dz = p[best][1] - p[i][1];
+      if (bd < 0.05) {
+        dx = -uz;
+        dz = ux;
+      }
+      const l = hypot2(dx, dz) || 1,
+        f = (MIN_GAP - bd) / 2 / l;
+      worst = Math.max(worst, MIN_GAP - bd);
+      if (hypot2(fx[i], fz[i]) < f * l) {
+        fx[i] = -dx * f;
+        fz[i] = -dz * f;
+      }
+      if (hypot2(fx[best], fz[best]) < f * l) {
+        fx[best] = dx * f;
+        fz[best] = dz * f;
+      }
+    }
+    if (worst < 0.8) break;
+    moved = true;
+    for (let i = closed ? 0 : 2; i < (closed ? N : N - 2); i++) {
+      let x = 0,
+        z = 0,
+        t = 0;
+      for (let k = -W; k <= W; k++) {
+        const j = at(i + k),
+          g = w[k + W];
+        x += fx[j] * g;
+        z += fz[j] * g;
+        t += g;
+      }
+      const v = p[i],
+        o = home[i];
+      v[0] += (x / t) * 0.8;
+      v[1] += (z / t) * 0.8;
+      // 离玩家画的位置最多 MIN_GAP
+      const ox = v[0] - o[0],
+        oz = v[1] - o[1],
+        l = hypot2(ox, oz);
+      if (l > MIN_GAP) {
+        v[0] = o[0] + (ox / l) * MIN_GAP;
+        v[1] = o[1] + (oz / l) * MIN_GAP;
+      }
+    }
+  }
+  return moved;
+}
+
 export function centerline(ctrl, closed, ds = 2) {
   const n = ctrl.length;
   const dense = [],
@@ -330,61 +540,59 @@ export function centerline(ctrl, closed, ds = 2) {
     }
     if (!closed) dense.push(ctrl[n - 1]);
   }
-  let r = resample(closed && n > 2 ? pickStart(dense) : dense, ds, closed),
-    p = r.pts;
-  const N = p.length;
+  const r = resample(closed && n > 2 ? pickStart(dense) : dense, ds, closed);
+  let p = resample(smoothOut(r.pts, closed), r.ds, closed).pts;
+  for (let k = 0; k < 3; k++) {
+    // 先让开并行的路，再撑圆急弯；一般的路线两步都是空操作
+    const moved = spreadOut(p, closed, r.ds);
+    p = resample(roundOff(p, closed, r.ds), r.ds, closed).pts;
+    if (!moved) break;
+  }
+  return resample(p, ds, closed);
+}
+
+/** 去掉手抖，并把偏急的弯削缓；每个点最多挪 TRIM 米，免得把小圈削没了 */
+function smoothOut(p, closed) {
+  const N = p.length,
+    K = 3,
+    home = p.map((v) => v.slice());
   const idx = (i) => (closed ? mod(i, N) : clamp(i, 0, N - 1));
-  // 平滑 + 最小半径约束
-  const K = 3;
   const q = p.map((v) => v.slice());
   for (let it = 0; it < 90; it++) {
     let hot = 0;
     for (let i = 0; i < N; i++) {
-      if (!closed && (i < 2 || i > N - 3)) {
-        q[i][0] = p[i][0];
-        q[i][1] = p[i][1];
-        continue;
-      }
+      if (!closed && (i < 2 || i > N - 3)) continue;
       const a = p[idx(i - K)],
         b = p[i],
         c = p[idx(i + K)];
       const ux = b[0] - a[0],
         uz = b[1] - a[1],
         vx = c[0] - b[0],
-        vz = c[1] - b[1],
-        wx = c[0] - a[0],
-        wz = c[1] - a[1];
+        vz = c[1] - b[1];
       const area = Math.abs(ux * vz - uz * vx),
-        R = area > 1e-6 ? (hypot2(ux, uz) * hypot2(vx, vz) * hypot2(wx, wz)) / (2 * area) : 1e9;
-      const back = ux * vx + uz * vz < 0;
+        R = area > 1e-6 ? (hypot2(ux, uz) * hypot2(vx, vz) * hypot2(c[0] - a[0], c[1] - a[1])) / (2 * area) : 1e9;
       let k = it < 3 ? 0.25 : 0;
-      if (R < MIN_R || back) {
+      if (R < MIN_R || ux * vx + uz * vz < 0) {
         k = 0.45;
         hot++;
       }
-      const m0 = p[idx(i - 1)],
-        m1 = p[idx(i + 1)],
-        mx = R < MIN_R ? (a[0] + c[0]) / 2 : (m0[0] + m1[0]) / 2,
-        mz = R < MIN_R ? (a[1] + c[1]) / 2 : (m0[1] + m1[1]) / 2;
-      q[i][0] = lerp(b[0], mx, k);
-      q[i][1] = lerp(b[1], mz, k);
+      const s = R < MIN_R ? K : 1,
+        m0 = p[idx(i - s)],
+        m1 = p[idx(i + s)];
+      q[i][0] = lerp(b[0], (m0[0] + m1[0]) / 2, k);
+      q[i][1] = lerp(b[1], (m0[1] + m1[1]) / 2, k);
     }
     for (let i = 0; i < N; i++) {
-      p[i][0] = q[i][0];
-      p[i][1] = q[i][1];
+      if (!closed && (i < 2 || i > N - 3)) continue;
+      const dx = q[i][0] - home[i][0],
+        dz = q[i][1] - home[i][1],
+        f = Math.min(1, TRIM / (hypot2(dx, dz) || 1));
+      p[i][0] = home[i][0] + dx * f;
+      p[i][1] = home[i][1] + dz * f;
     }
     if (it >= 3 && !hot) break;
-    if (it % 12 === 11) {
-      const rr = resample(p, r.ds, closed);
-      if (rr.pts.length === N)
-        for (let i = 0; i < N; i++) {
-          p[i][0] = rr.pts[i][0];
-          p[i][1] = rr.pts[i][1];
-        }
-    }
   }
-  r = resample(p, ds, closed);
-  return r;
+  return p;
 }
 
 export class Track {
@@ -392,7 +600,7 @@ export class Track {
   constructor(def, heightFn) {
     this.def = def;
     this.closed = def.closed;
-    const hw = (this.hw = def.width / 2);
+    this.hw = def.width / 2;
     this.surface = SURFACES[def.surface] || SURFACES.asphalt;
     const c = centerline(def.pts, def.closed, 2);
     const p = c.pts,
@@ -467,49 +675,8 @@ export class Track {
     return dst;
   }
 
-  // 自相交检测：网格哈希 + 线段求交
   _cross() {
-    const { n, x, z } = this;
-    const S = 12,
-      map = new Map();
-    this.crossings = [];
-    const segs = this.closed ? n : n - 1;
-    const minGap = Math.round(36 / this.ds);
-    const key = (a, b) => (a + 4096) * 16384 + (b + 4096);
-    for (let i = 0; i < segs; i++) {
-      const j = this.i(i + 1);
-      const cx = Math.floor((x[i] + x[j]) / 2 / S),
-        cz = Math.floor((z[i] + z[j]) / 2 / S);
-      for (let a = -1; a <= 1; a++)
-        for (let b = -1; b <= 1; b++)
-          for (const o of map.get(key(cx + a, cz + b)) || []) {
-            let g = Math.abs(i - o);
-            if (this.closed) g = Math.min(g, n - g);
-            if (g < minGap) continue;
-            const oj = this.i(o + 1);
-            const rx = x[j] - x[i],
-              rz = z[j] - z[i],
-              sx = x[oj] - x[o],
-              sz = z[oj] - z[o],
-              d = rx * sz - rz * sx;
-            if (Math.abs(d) < 1e-6) continue;
-            const qx = x[o] - x[i],
-              qz = z[o] - z[i],
-              t = (qx * sz - qz * sx) / d,
-              u = (qx * rz - qz * rx) / d;
-            if (t >= 0 && t < 1 && u >= 0 && u < 1)
-              this.crossings.push({
-                a: o,
-                b: i,
-                x: x[i] + rx * t,
-                z: z[i] + rz * t,
-                sin: Math.abs(d) / (hypot2(rx, rz) * hypot2(sx, sz)),
-              });
-          }
-      const k = key(cx, cz);
-      if (!map.has(k)) map.set(k, []);
-      map.get(k).push(i);
-    }
+    this.crossings = selfCross(this.x, this.z, this.closed, Math.round(36 / this.ds));
   }
 
   _elevation(hf) {
@@ -567,12 +734,15 @@ export class Track {
     limit(0.085);
     this._gauss(y, y, 7);
     // 立交：让一条从另一条上方通过
-    const cr = this.crossings.map((c) => {
-      let a = c.a,
-        b = c.b;
-      if (y[a] > y[b]) [a, b] = [b, a];
-      return { ...c, lo: a, hi: b };
-    });
+    // 夹角太小的（例如同一圈描了两遍）架不起桥，当作并线处理
+    const cr = this.crossings
+      .filter((c) => c.sin > 0.26)
+      .map((c) => {
+        let a = c.a,
+          b = c.b;
+        if (y[a] > y[b]) [a, b] = [b, a];
+        return { ...c, lo: a, hi: b };
+      });
     this.crossings = cr;
     for (let it = 0; it < 5; it++) {
       let worst = 0;
@@ -594,7 +764,10 @@ export class Track {
     limit(0.125);
     this._gauss(y, y, 3);
     // 近距离重叠的路段（反复涂抹同一处）合并高度
-    this._mergeClose();
+    if (this._mergeClose()) {
+      limit(0.14);
+      this._gauss(y, y, 2);
+    }
     for (const c of cr) {
       const f = Math.round((this.hw + 9) / Math.max(c.sin, 0.35) / ds);
       for (let k = -f; k <= f; k++) if (this.closed || (c.hi + k >= 0 && c.hi + k < n)) this.over[this.i(c.hi + k)] = 1;
@@ -656,6 +829,7 @@ export class Track {
       });
     for (let it = 0; it < 4; it++) {
       const t = Float32Array.from(y);
+      let hit = false;
       for (let i = 0; i < n; i++) {
         let s = y[i],
           w = 1;
@@ -672,13 +846,16 @@ export class Track {
                 const k = 1 - d / R;
                 s += y[j] * k;
                 w += k;
+                hit = true;
               }
             }
         t[i] = s / w;
       }
+      if (!hit) return false;
       y.set(t);
       this._gauss(y, y, 4);
     }
+    return true;
   }
 
   _bank() {

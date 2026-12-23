@@ -1,7 +1,7 @@
 // 植被：带种子的散布 → 近景实体 / 中景简模 / 远景替身三级 LOD（抖动淡入淡出）+ 跟随镜头的草地与野花。
 import * as THREE from 'three';
-import { RNG, Noise, hash2, clamp, lerp, sat, smooth, TAU, mod } from '../core/math.js';
-import { patch, G } from '../gfx/shared.js';
+import { RNG, Noise, hash2, clamp, lerp, smooth, TAU, mod } from '../core/math.js';
+import { patch } from '../gfx/shared.js';
 import { leafAtlas, SPECIES } from './foliage.js';
 import { HALF } from './biomes.js';
 import { TN, TCELL } from './terrain.js';
@@ -100,7 +100,6 @@ export class Vegetation {
     const names = b.trees.map((t) => t[0]);
     this.names = names;
     const T = this.trees;
-    const nn = {};
     const add = (sp, x, z, s, tint) => {
       T.push({ sp, x, z, y: terr.heightAt(x, z), s, r: r.range(0, TAU), t: tint });
     };

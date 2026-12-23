@@ -1,5 +1,5 @@
 // 联机：本地骑手状态打包，以及远端骑手的插值外推。字段与 Sim 保持一致，渲染与碰撞无需区分。
-import { clamp, lerp, damp, wrapAngle, TAU } from '../core/math.js';
+import { clamp, lerp, damp, wrapAngle } from '../core/math.js';
 import { BIKES } from '../entities/bike.js';
 import { ITEM_KEYS } from './items.js';
 
