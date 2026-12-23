@@ -14,34 +14,34 @@ export const DEFAULT_TEX = { white: whiteTex, grey: greyTex, black: blackTex };
 
 export const G = {
   uTime: { value: 0 },
-  uWind: { value: new THREE.Vector4(0.8, 0.6, 1, 0) },      // xy 风向，z 强度，w 相位
+  uWind: { value: new THREE.Vector4(0.8, 0.6, 1, 0) }, // xy 风向，z 强度，w 相位
   uSunDir: { value: new THREE.Vector3(0.3, 0.8, 0.2) },
   uSunCol: { value: new THREE.Vector3(1, 1, 1) },
-  uSkyTex: { value: blackTex },                             // 天空 LUT（经纬展开）
-  uFogA: { value: new THREE.Vector4(0.0004, 0.006, 0, 1) },   // 密度 / 高度衰减 / 基准高度 / 上限
-  uFogB: { value: new THREE.Vector4(1, 1, 1, 0.5) },         // 染色 / 太阳散射强度
-  uShadeTex: { value: whiteTex },                           // R 地形日照 G 树冠阴影 B 天空可见度
-  uShadeXf: { value: new THREE.Vector4(1 / 2048, 0.5, 90, 0) },// 1/世界边长, 偏移, 级联外距离
+  uSkyTex: { value: blackTex }, // 天空 LUT（经纬展开）
+  uFogA: { value: new THREE.Vector4(0.0004, 0.006, 0, 1) }, // 密度 / 高度衰减 / 基准高度 / 上限
+  uFogB: { value: new THREE.Vector4(1, 1, 1, 0.5) }, // 染色 / 太阳散射强度
+  uShadeTex: { value: whiteTex }, // R 地形日照 G 树冠阴影 B 天空可见度
+  uShadeXf: { value: new THREE.Vector4(1 / 2048, 0.5, 90, 0) }, // 1/世界边长, 偏移, 级联外距离
   uNoiseTex: { value: greyTex },
-  uCloudSh: { value: new THREE.Vector4(0, 0.5, 0, 0) },       // 云影强度 / 覆盖 / 偏移 xy
+  uCloudSh: { value: new THREE.Vector4(0, 0.5, 0, 0) }, // 云影强度 / 覆盖 / 偏移 xy
   uWet: { value: 0 },
   uNight: { value: 0 },
-  uHeadP: { value: new THREE.Vector4(0, -99, 0, 0) },       // 玩家车灯：位置 / 强度
-  uHeadD: { value: new THREE.Vector4(0, 0, -1, 0.9) },      // 朝向 / 光锥余弦
+  uHeadP: { value: new THREE.Vector4(0, -99, 0, 0) }, // 玩家车灯：位置 / 强度
+  uHeadD: { value: new THREE.Vector4(0, 0, -1, 0.9) }, // 朝向 / 光锥余弦
 };
 
-THREE.ShaderChunk.fog_pars_vertex = /* glsl */`
+THREE.ShaderChunk.fog_pars_vertex = /* glsl */ `
 #ifdef USE_FOG
   varying vec3 vFogRay;
 #endif
 `;
-THREE.ShaderChunk.fog_vertex = /* glsl */`
+THREE.ShaderChunk.fog_vertex = /* glsl */ `
 #ifdef USE_FOG
   vFogRay = transpose( mat3( viewMatrix ) ) * mvPosition.xyz;
 #endif
 `;
 
-export const SKY_UV_GLSL = /* glsl */`
+export const SKY_UV_GLSL = /* glsl */ `
 vec2 skyUV( vec3 d ) {
   float el = asin( clamp( d.y, -1.0, 1.0 ) ) * 0.63661977;
   float v = 0.5 + 0.5 * sign( el ) * sqrt( abs( el ) );
@@ -49,7 +49,7 @@ vec2 skyUV( vec3 d ) {
 }
 `;
 
-const DECL_GLSL = /* glsl */`
+const DECL_GLSL = /* glsl */ `
 uniform float uTime;
 uniform vec4 uWind;
 uniform vec3 uSunDir;
@@ -67,7 +67,7 @@ uniform vec4 uHeadP;
 uniform vec4 uHeadD;
 `;
 
-const FOG_GLSL = /* glsl */`
+const FOG_GLSL = /* glsl */ `
 float fogAmount( vec3 ro, vec3 rd, float t ) {
   float b = uFogA.y;
   float k = clamp( rd.y * b * t, -30.0, 30.0 );
@@ -90,13 +90,13 @@ vec3 applyFog( vec3 col, vec3 ray, vec3 ro ) {
 
 // 着色器里常用的小函数
 const GLSL = {
-  hash: /* glsl */`
+  hash: /* glsl */ `
   float h11( float p ) { p = fract( p * 0.1031 ); p *= p + 33.33; p *= p + p; return fract( p ); }
   float h21( vec2 p ) { vec3 p3 = fract( vec3( p.xyx ) * 0.1031 ); p3 += dot( p3, p3.yzx + 33.33 ); return fract( ( p3.x + p3.y ) * p3.z ); }
   vec2 h22( vec2 p ) { vec3 p3 = fract( vec3( p.xyx ) * vec3( 0.1031, 0.1030, 0.0973 ) ); p3 += dot( p3, p3.yzx + 33.33 ); return fract( ( p3.xx + p3.yz ) * p3.zy ); }
   float h31( vec3 p ) { p = fract( p * 0.1031 ); p += dot( p, p.zyx + 31.32 ); return fract( ( p.x + p.y ) * p.z ); }
   `,
-  noise2: /* glsl */`
+  noise2: /* glsl */ `
   float vn2( vec2 p ) { vec2 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2.0 * f );
     return mix( mix( h21( i ), h21( i + vec2( 1, 0 ) ), f.x ), mix( h21( i + vec2( 0, 1 ) ), h21( i + vec2( 1, 1 ) ), f.x ), f.y ); }
   float fbm2( vec2 p ) { float s = 0.0, a = 0.5; for ( int i = 0; i < 4; i ++ ) { s += a * vn2( p ); p = p * 2.03 + 17.1; a *= 0.5; } return s; }
@@ -104,7 +104,7 @@ const GLSL = {
 };
 THREE.ShaderChunk.common += DECL_GLSL + GLSL.hash + GLSL.noise2 + SKY_UV_GLSL + FOG_GLSL;
 
-THREE.ShaderChunk.fog_pars_fragment = /* glsl */`
+THREE.ShaderChunk.fog_pars_fragment = /* glsl */ `
 #ifdef USE_FOG
   uniform vec3 fogColor;
   #ifdef FOG_EXP2
@@ -129,14 +129,14 @@ THREE.ShaderChunk.fog_pars_fragment = /* glsl */`
   }
 #endif
 `;
-THREE.ShaderChunk.fog_fragment = /* glsl */`
+THREE.ShaderChunk.fog_fragment = /* glsl */ `
 #ifdef USE_FOG
   gl_FragColor.rgb = applyFog( gl_FragColor.rgb, vFogRay, cameraPosition );
 #endif
 `;
 
 // ---- 级联阴影 ----
-const PCF_GLSL = /* glsl */`
+const PCF_GLSL = /* glsl */ `
 #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0 && defined( SHADOWMAP_TYPE_PCF )
   // 5x5 PCF（The Witness 的 9 次采样优化），边缘平滑且没有噪点
   float pcf5( sampler2DShadow sm, vec2 size, vec3 c ) {
@@ -186,7 +186,9 @@ THREE.ShaderChunk.shadowmap_pars_fragment = THREE.ShaderChunk.shadowmap_pars_fra
   const a = src.indexOf('#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )');
   const b = src.indexOf('#if ( NUM_RECT_AREA_LIGHTS > 0 )');
   if (a < 0 || b < 0) throw new Error('three.js 着色器结构变化，需要更新 shared.js');
-  THREE.ShaderChunk.lights_fragment_begin = src.slice(0, a) + /* glsl */`
+  THREE.ShaderChunk.lights_fragment_begin =
+    src.slice(0, a) +
+    /* glsl */ `
 float gSunVis = 1.0;
 #if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )
   DirectionalLight directionalLight = directionalLights[ 0 ];
@@ -210,11 +212,14 @@ float gSunVis = 1.0;
   #endif
 #endif
 
-` + src.slice(b);
+` +
+    src.slice(b);
 }
 
 // 所有内置材质默认都带上共享 uniform
-THREE.Material.prototype.onBeforeCompile = function (shader) { Object.assign(shader.uniforms, G); };
+THREE.Material.prototype.onBeforeCompile = function (shader) {
+  Object.assign(shader.uniforms, G);
+};
 
 /**
  * 给内置材质打补丁。
@@ -225,7 +230,8 @@ export function patch(mat, o) {
   if (o.defines) mat.defines = Object.assign(mat.defines || {}, o.defines);
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, G, o.uniforms || {});
-    let v = sh.vertexShader, f = sh.fragmentShader;
+    let v = sh.vertexShader,
+      f = sh.fragmentShader;
     if (o.vHead) v = v.replace('#include <common>', '#include <common>\n' + o.vHead);
     if (o.vNormal) v = v.replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n' + o.vNormal);
     if (o.vBegin) v = v.replace('#include <begin_vertex>', '#include <begin_vertex>\n' + o.vBegin);
@@ -240,11 +246,12 @@ export function patch(mat, o) {
     if (o.fLight) f = f.replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n' + o.fLight);
     if (o.fEnd) f = f.replace('#include <opaque_fragment>', o.fEnd + '\n#include <opaque_fragment>');
     if (o.raw) [v, f] = o.raw(v, f);
-    sh.vertexShader = v; sh.fragmentShader = f;
+    sh.vertexShader = v;
+    sh.fragmentShader = f;
     mat.userData.shader = sh;
   };
-  const key = o.key || JSON.stringify(o, (k, val) => (k === 'uniforms' ? undefined : typeof val === 'function' ? val.toString() : val));
+  const key =
+    o.key || JSON.stringify(o, (k, val) => (k === 'uniforms' ? undefined : typeof val === 'function' ? val.toString() : val));
   mat.customProgramCacheKey = () => key;
   return mat;
 }
-

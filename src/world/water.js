@@ -5,21 +5,62 @@ import { HALF, FAR_HALF } from './biomes.js';
 
 export class Water {
   constructor(app, terrain, sky, tex) {
-    const w = terrain.biome.water, q = app.q; const g = new THREE.BufferGeometry(), pos = [], idx = []; const RS = q.waterRings, SEG = q.waterSegs;
-    const A = 6, B = Math.log(9500 / A + 1); pos.push(0, 0, 0);
-    for (let i = 1; i <= RS; i++) { const r = A * (Math.exp((B * i) / RS) - 1); for (let j = 0; j < SEG; j++) { const a = ((j + (i & 1) * 0.5) / SEG) * Math.PI * 2; pos.push(Math.cos(a) * r, 0, Math.sin(a) * r); } }
-    for (let j = 0; j < SEG; j++) { idx.push(0, 1 + ((j + 1) % SEG), 1 + j); for (let i = 0; i < RS - 1; i++) { const a = 1 + i * SEG + j, b = 1 + i * SEG + ((j + 1) % SEG), c = a + SEG, d = b + SEG; idx.push(a, b, c, b, d, c); } }
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
+    const w = terrain.biome.water,
+      q = app.q;
+    const g = new THREE.BufferGeometry(),
+      pos = [],
+      idx = [];
+    const RS = q.waterRings,
+      SEG = q.waterSegs;
+    const A = 6,
+      B = Math.log(9500 / A + 1);
+    pos.push(0, 0, 0);
+    for (let i = 1; i <= RS; i++) {
+      const r = A * (Math.exp((B * i) / RS) - 1);
+      for (let j = 0; j < SEG; j++) {
+        const a = ((j + (i & 1) * 0.5) / SEG) * Math.PI * 2;
+        pos.push(Math.cos(a) * r, 0, Math.sin(a) * r);
+      }
+    }
+    for (let j = 0; j < SEG; j++) {
+      idx.push(0, 1 + ((j + 1) % SEG), 1 + j);
+      for (let i = 0; i < RS - 1; i++) {
+        const a = 1 + i * SEG + j,
+          b = 1 + i * SEG + ((j + 1) % SEG),
+          c = a + SEG,
+          d = b + SEG;
+        idx.push(a, b, c, b, d, c);
+      }
+    }
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setIndex(idx);
     const v = (a) => new THREE.Vector3(...a);
-    this.uni = { ...G, uHN: { value: terrain.hTex }, uHF: { value: terrain.fTex }, uWN: { value: tex }, uCloudTex: sky.domeU.uCloudTex, uCloudRot: sky.domeU.uCloudRot, uShal: { value: v(w.shallow) }, uDeep: { value: v(w.deep) }, uW: { value: new THREE.Vector4(w.clarity, w.wave, w.foam, 0) }, uAmb: { value: new THREE.Vector3(0.3, 0.4, 0.5) }, tRefl: { value: null }, uRefl: { value: 0 }, uReflM: { value: new THREE.Matrix4() }, uShadowMap: { value: null } };
-    const common = /* glsl */`
+    this.uni = {
+      ...G,
+      uHN: { value: terrain.hTex },
+      uHF: { value: terrain.fTex },
+      uWN: { value: tex },
+      uCloudTex: sky.domeU.uCloudTex,
+      uCloudRot: sky.domeU.uCloudRot,
+      uShal: { value: v(w.shallow) },
+      uDeep: { value: v(w.deep) },
+      uW: { value: new THREE.Vector4(w.clarity, w.wave, w.foam, 0) },
+      uAmb: { value: new THREE.Vector3(0.3, 0.4, 0.5) },
+      tRefl: { value: null },
+      uRefl: { value: 0 },
+      uReflM: { value: new THREE.Matrix4() },
+      uShadowMap: { value: null },
+    };
+    const common = /* glsl */ `
       uniform highp sampler2D uHN; uniform highp sampler2D uHF; uniform vec4 uW;
       float tN( vec2 w ) { vec2 g = ( w + ${HALF}.0 ) / 2.0; vec2 i = floor( g ), f = g - i; ivec2 p = clamp( ivec2( i ), ivec2( 0 ), ivec2( 1022 ) ); return mix( mix( texelFetch( uHN, p, 0 ).r, texelFetch( uHN, p + ivec2( 1, 0 ), 0 ).r, f.x ), mix( texelFetch( uHN, p + ivec2( 0, 1 ), 0 ).r, texelFetch( uHN, p + ivec2( 1, 1 ), 0 ).r, f.x ), f.y ); }
       float tFr( vec2 w ) { vec2 g = ( w + ${FAR_HALF}.0 ) / ${((FAR_HALF * 2) / 384).toFixed(6)}; vec2 i = floor( g ), f = g - i; ivec2 p = clamp( ivec2( i ), ivec2( 0 ), ivec2( 382 ) ); return mix( mix( texelFetch( uHF, p, 0 ).r, texelFetch( uHF, p + ivec2( 1, 0 ), 0 ).r, f.x ), mix( texelFetch( uHF, p + ivec2( 0, 1 ), 0 ).r, texelFetch( uHF, p + ivec2( 1, 1 ), 0 ).r, f.x ), f.y ); }
       float bed( vec2 w ) { vec2 a = abs( w ); return max( a.x, a.y ) < ${HALF - 8}.0 ? tN( w ) : tFr( w ); }
       vec3 gerst( vec2 p, vec2 d, float L, float A, float sp, inout vec3 n ) { float k = 6.2831853 / L, ph = k * dot( d, p ) - sqrt( 9.8 * k ) * uTime * sp; float c = cos( ph ), s = sin( ph ); n.xz -= d * k * A * c; n.y -= 0.0; return vec3( d.x * A * 0.7 * -s, A * s, d.y * A * 0.7 * -s ); }`;
     this.mat = new THREE.ShaderMaterial({
-      uniforms: this.uni, transparent: true, depthWrite: true,
+      uniforms: this.uni,
+      transparent: true,
+      depthWrite: true,
       vertexShader: `#include <common>\n${common}\nvarying vec3 vWP; varying vec3 vN; varying float vFade;
         void main() { vec3 p = ( modelMatrix * vec4( position, 1.0 ) ).xyz; float d = length( p.xz - cameraPosition.xz ); float dep = -bed( p.xz ); float amp = uW.y * smoothstep( 0.2, 5.0, dep ) * ( 1.0 - smoothstep( 160.0, 420.0, d ) ); vec3 n = vec3( 0.0, 1.0, 0.0 ), o = vec3( 0.0 );
           if ( amp > 0.001 ) { o += gerst( p.xz, normalize( vec2( 0.3, -1.0 ) ), 31.0, 0.26 * amp, 1.0, n ); o += gerst( p.xz, normalize( vec2( 0.85, -0.7 ) ), 17.0, 0.13 * amp, 1.0, n ); o += gerst( p.xz, normalize( vec2( -0.5, -1.0 ) ), 9.3, 0.07 * amp, 1.0, n ); o += gerst( p.xz, normalize( vec2( 1.0, 0.25 ) ), 5.1, 0.035 * amp, 1.0, n ); }
@@ -55,8 +96,16 @@ export class Water {
           col = applyFog( col, ray, cameraPosition ); gl_FragColor = vec4( col, A );
         }`,
     });
-    this.mesh = new THREE.Mesh(g, this.mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = 500; this.mesh.name = 'water';
+    this.mesh = new THREE.Mesh(g, this.mat);
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 500;
+    this.mesh.name = 'water';
   }
-  update(cam) { this.mesh.position.set(Math.round(cam.x / 4) * 4, 0, Math.round(cam.z / 4) * 4); }
-  dispose() { this.mesh.geometry.dispose(); this.mat.dispose(); }
+  update(cam) {
+    this.mesh.position.set(Math.round(cam.x / 4) * 4, 0, Math.round(cam.z / 4) * 4);
+  }
+  dispose() {
+    this.mesh.geometry.dispose();
+    this.mat.dispose();
+  }
 }

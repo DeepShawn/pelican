@@ -8,15 +8,20 @@ const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 const mesh = new THREE.Mesh(geo);
 mesh.frustumCulled = false;
 
-export const FSQ_VS = /* glsl */`
+export const FSQ_VS = /* glsl */ `
 varying vec2 vUv;
 void main() { vUv = uv; gl_Position = vec4( position.xy, 0.0, 1.0 ); }
 `;
 
 export function fsMaterial(fragmentShader, uniforms = {}, extra = {}) {
   return new THREE.ShaderMaterial({
-    vertexShader: FSQ_VS, fragmentShader, uniforms,
-    depthTest: false, depthWrite: false, toneMapped: false, ...extra,
+    vertexShader: FSQ_VS,
+    fragmentShader,
+    uniforms,
+    depthTest: false,
+    depthWrite: false,
+    toneMapped: false,
+    ...extra,
   });
 }
 

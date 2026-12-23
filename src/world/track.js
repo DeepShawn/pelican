@@ -4,46 +4,142 @@ import { clamp, sat, lerp, smooth, mod, catmull, RNG, hypot2, wrapAngle } from '
 import { SURFACES } from './biomes.js';
 
 const G9 = 9.81;
-const MIN_R = 8.5;           // 最小转弯半径（米）
-export const CLEAR = 5.8;    // 立交净空
+const MIN_R = 8.5; // 最小转弯半径（米）
+export const CLEAR = 5.8; // 立交净空
 
 // ---------- 序列化：路线分享码 ----------
-const BI = ['coast', 'alpine', 'autumn', 'desert', 'spring'], SU = ['asphalt', 'cobble', 'gravel'], TI = ['dawn', 'noon', 'dusk', 'night'], WE = ['clear', 'cloudy', 'mist', 'rain'];
+const BI = ['coast', 'alpine', 'autumn', 'desert', 'spring'],
+  SU = ['asphalt', 'cobble', 'gravel'],
+  TI = ['dawn', 'noon', 'dusk', 'night'],
+  WE = ['clear', 'cloudy', 'mist', 'rain'];
 
 export function defaultDef(o = {}) {
-  return { v: 1, name: '未命名路线', pts: [], elev: null, closed: true, biome: 'coast', seed: 7, width: 7, surface: 'asphalt', tod: 'noon', weather: 'clear', laps: 2, ramps: true, ...o };
+  return {
+    v: 1,
+    name: '未命名路线',
+    pts: [],
+    elev: null,
+    closed: true,
+    biome: 'coast',
+    seed: 7,
+    width: 7,
+    surface: 'asphalt',
+    tod: 'noon',
+    weather: 'clear',
+    laps: 2,
+    ramps: true,
+    ...o,
+  };
 }
 
 export function encodeTrack(d) {
   const b = [];
-  const u8 = (x) => b.push(x & 255), u16 = (x) => { u8(x); u8(x >> 8); };
-  const vi = (x) => { x = x < 0 ? -2 * x - 1 : 2 * x; while (x > 127) { u8((x & 127) | 128); x = Math.floor(x / 128); } u8(x); };
+  const u8 = (x) => b.push(x & 255),
+    u16 = (x) => {
+      u8(x);
+      u8(x >> 8);
+    };
+  const vi = (x) => {
+    x = x < 0 ? -2 * x - 1 : 2 * x;
+    while (x > 127) {
+      u8((x & 127) | 128);
+      x = Math.floor(x / 128);
+    }
+    u8(x);
+  };
   u8(1);
-  u8(BI.indexOf(d.biome) | (SU.indexOf(d.surface) << 4)); u8(TI.indexOf(d.tod) | (WE.indexOf(d.weather) << 4));
+  u8(BI.indexOf(d.biome) | (SU.indexOf(d.surface) << 4));
+  u8(TI.indexOf(d.tod) | (WE.indexOf(d.weather) << 4));
   u8((d.closed ? 1 : 0) | (d.elev ? 2 : 0) | (d.ramps ? 4 : 0));
-  u8(Math.round(d.width * 10)); u8(d.laps); u16(d.seed & 65535); u16((d.seed >>> 16) & 65535);
-  const nm = new TextEncoder().encode(d.name.slice(0, 24)); u8(nm.length); nm.forEach(u8);
-  u16(d.pts.length); let px = 0, pz = 0;
-  for (const p of d.pts) { const x = Math.round(p[0] * 2), z = Math.round(p[1] * 2); vi(x - px); vi(z - pz); px = x; pz = z; }
-  if (d.elev) { u8(d.elev.length); d.elev.forEach((e) => u8(Math.round(e) + 128)); }
-  let ck = 0; for (const x of b) ck = (ck * 31 + x) & 255; u8(ck);
-  let s = ''; for (const x of b) s += String.fromCharCode(x);
+  u8(Math.round(d.width * 10));
+  u8(d.laps);
+  u16(d.seed & 65535);
+  u16((d.seed >>> 16) & 65535);
+  const nm = new TextEncoder().encode(d.name.slice(0, 24));
+  u8(nm.length);
+  nm.forEach(u8);
+  u16(d.pts.length);
+  let px = 0,
+    pz = 0;
+  for (const p of d.pts) {
+    const x = Math.round(p[0] * 2),
+      z = Math.round(p[1] * 2);
+    vi(x - px);
+    vi(z - pz);
+    px = x;
+    pz = z;
+  }
+  if (d.elev) {
+    u8(d.elev.length);
+    d.elev.forEach((e) => u8(Math.round(e) + 128));
+  }
+  let ck = 0;
+  for (const x of b) ck = (ck * 31 + x) & 255;
+  u8(ck);
+  let s = '';
+  for (const x of b) s += String.fromCharCode(x);
   return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
 export function decodeTrack(code) {
-  const m = String(code).trim().match(/[A-Za-z0-9_-]{16,}$/); if (!m) throw new Error('分享码格式不对');
-  let s; try { s = atob(m[0].replace(/-/g, '+').replace(/_/g, '/')); } catch { throw new Error('分享码格式不对'); }
-  const b = Uint8Array.from(s, (c) => c.charCodeAt(0)); let ck = 0; for (let i = 0; i < b.length - 1; i++) ck = (ck * 31 + b[i]) & 255;
+  const m = String(code)
+    .trim()
+    .match(/[A-Za-z0-9_-]{16,}$/);
+  if (!m) throw new Error('分享码格式不对');
+  let s;
+  try {
+    s = atob(m[0].replace(/-/g, '+').replace(/_/g, '/'));
+  } catch {
+    throw new Error('分享码格式不对');
+  }
+  const b = Uint8Array.from(s, (c) => c.charCodeAt(0));
+  let ck = 0;
+  for (let i = 0; i < b.length - 1; i++) ck = (ck * 31 + b[i]) & 255;
   if (b[0] !== 1 || ck !== b[b.length - 1]) throw new Error('分享码不完整或已损坏');
-  let i = 1; const u8 = () => b[i++], u16 = () => u8() | (u8() << 8);
-  const vi = () => { let x = 0, m2 = 1, c; do { c = u8(); x += (c & 127) * m2; m2 *= 128; } while (c & 128); return x % 2 ? -(x + 1) / 2 : x / 2; };
-  const a = u8(), c2 = u8(), f = u8();
-  const d = defaultDef({ biome: BI[a & 15] || 'coast', surface: SU[a >> 4] || 'asphalt', tod: TI[c2 & 15] || 'noon', weather: WE[c2 >> 4] || 'clear', closed: !!(f & 1), ramps: !!(f & 4) });
-  d.width = clamp(u8() / 10, 5, 12); d.laps = clamp(u8(), 1, 9); d.seed = (u16() | (u16() << 16)) >>> 0;
-  const nl = u8(); d.name = new TextDecoder().decode(b.slice(i, i + nl)) || '未命名路线'; i += nl;
-  const n = Math.min(u16(), 400); let x = 0, z = 0; for (let k = 0; k < n; k++) { x += vi(); z += vi(); d.pts.push([clamp(x / 2, -900, 900), clamp(z / 2, -900, 900)]); }
-  if (f & 2) { const k = u8(); d.elev = []; for (let j = 0; j < k; j++) d.elev.push(u8() - 128); }
+  let i = 1;
+  const u8 = () => b[i++],
+    u16 = () => u8() | (u8() << 8);
+  const vi = () => {
+    let x = 0,
+      m2 = 1,
+      c;
+    do {
+      c = u8();
+      x += (c & 127) * m2;
+      m2 *= 128;
+    } while (c & 128);
+    return x % 2 ? -(x + 1) / 2 : x / 2;
+  };
+  const a = u8(),
+    c2 = u8(),
+    f = u8();
+  const d = defaultDef({
+    biome: BI[a & 15] || 'coast',
+    surface: SU[a >> 4] || 'asphalt',
+    tod: TI[c2 & 15] || 'noon',
+    weather: WE[c2 >> 4] || 'clear',
+    closed: !!(f & 1),
+    ramps: !!(f & 4),
+  });
+  d.width = clamp(u8() / 10, 5, 12);
+  d.laps = clamp(u8(), 1, 9);
+  d.seed = (u16() | (u16() << 16)) >>> 0;
+  const nl = u8();
+  d.name = new TextDecoder().decode(b.slice(i, i + nl)) || '未命名路线';
+  i += nl;
+  const n = Math.min(u16(), 400);
+  let x = 0,
+    z = 0;
+  for (let k = 0; k < n; k++) {
+    x += vi();
+    z += vi();
+    d.pts.push([clamp(x / 2, -900, 900), clamp(z / 2, -900, 900)]);
+  }
+  if (f & 2) {
+    const k = u8();
+    d.elev = [];
+    for (let j = 0; j < k; j++) d.elev.push(u8() - 128);
+  }
   if (d.pts.length < 2 || d.pts.some((p) => !isFinite(p[0]) || !isFinite(p[1]))) throw new Error('分享码里没有有效路线');
   return d;
 }
@@ -52,35 +148,100 @@ export function decodeTrack(code) {
 // Ramer-Douglas-Peucker 抽稀
 export function simplify(pts, eps) {
   if (pts.length < 3) return pts.slice();
-  const keep = new Uint8Array(pts.length); keep[0] = keep[pts.length - 1] = 1; const st = [[0, pts.length - 1]];
+  const keep = new Uint8Array(pts.length);
+  keep[0] = keep[pts.length - 1] = 1;
+  const st = [[0, pts.length - 1]];
   while (st.length) {
-    const [a, b] = st.pop(); let m = 0, mi = -1; const ax = pts[a][0], az = pts[a][1], dx = pts[b][0] - ax, dz = pts[b][1] - az, L = dx * dx + dz * dz;
-    for (let i = a + 1; i < b; i++) { const t = L > 0 ? clamp(((pts[i][0] - ax) * dx + (pts[i][1] - az) * dz) / L, 0, 1) : 0; const d = hypot2(pts[i][0] - ax - t * dx, pts[i][1] - az - t * dz); if (d > m) { m = d; mi = i; } }
-    if (m > eps) { keep[mi] = 1; st.push([a, mi], [mi, b]); }
+    const [a, b] = st.pop();
+    let m = 0,
+      mi = -1;
+    const ax = pts[a][0],
+      az = pts[a][1],
+      dx = pts[b][0] - ax,
+      dz = pts[b][1] - az,
+      L = dx * dx + dz * dz;
+    for (let i = a + 1; i < b; i++) {
+      const t = L > 0 ? clamp(((pts[i][0] - ax) * dx + (pts[i][1] - az) * dz) / L, 0, 1) : 0;
+      const d = hypot2(pts[i][0] - ax - t * dx, pts[i][1] - az - t * dz);
+      if (d > m) {
+        m = d;
+        mi = i;
+      }
+    }
+    if (m > eps) {
+      keep[mi] = 1;
+      st.push([a, mi], [mi, b]);
+    }
   }
   return pts.filter((_, i) => keep[i]);
 }
 
 function resample(pts, ds, closed) {
-  const P = closed ? [...pts, pts[0]] : pts; let L = 0; const acc = [0];
-  for (let i = 1; i < P.length; i++) { L += hypot2(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); acc.push(L); }
-  const n = Math.max(closed ? 8 : 3, Math.round(L / ds)), st = L / (closed ? n : n - 1), out = []; let j = 0;
-  for (let i = 0; i < n; i++) { const s = Math.min(i * st, L); while (j < P.length - 2 && acc[j + 1] < s) j++; const seg = acc[j + 1] - acc[j] || 1, t = clamp((s - acc[j]) / seg, 0, 1); out.push([lerp(P[j][0], P[j + 1][0], t), lerp(P[j][1], P[j + 1][1], t)]); }
+  const P = closed ? [...pts, pts[0]] : pts;
+  let L = 0;
+  const acc = [0];
+  for (let i = 1; i < P.length; i++) {
+    L += hypot2(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]);
+    acc.push(L);
+  }
+  const n = Math.max(closed ? 8 : 3, Math.round(L / ds)),
+    st = L / (closed ? n : n - 1),
+    out = [];
+  let j = 0;
+  for (let i = 0; i < n; i++) {
+    const s = Math.min(i * st, L);
+    while (j < P.length - 2 && acc[j + 1] < s) j++;
+    const seg = acc[j + 1] - acc[j] || 1,
+      t = clamp((s - acc[j]) / seg, 0, 1);
+    out.push([lerp(P[j][0], P[j + 1][0], t), lerp(P[j][1], P[j + 1][1], t)]);
+  }
   return { pts: out, len: L, ds: st };
 }
 
 /** 原始笔迹 → 控制点。返回 { pts, closed } */
 export function strokeToPoints(raw, closeDist = 60) {
   if (raw.length < 2) return { pts: raw, closed: false };
-  let L = 0; for (let i = 1; i < raw.length; i++) L += hypot2(raw[i][0] - raw[i - 1][0], raw[i][1] - raw[i - 1][1]);
-  const a = raw[0], b = raw[raw.length - 1]; const closed = hypot2(a[0] - b[0], a[1] - b[1]) < Math.min(closeDist, L * 0.25) && L > 160;
+  let L = 0;
+  for (let i = 1; i < raw.length; i++) L += hypot2(raw[i][0] - raw[i - 1][0], raw[i][1] - raw[i - 1][1]);
+  const a = raw[0],
+    b = raw[raw.length - 1];
+  const closed = hypot2(a[0] - b[0], a[1] - b[1]) < Math.min(closeDist, L * 0.25) && L > 160;
   let p = resample(raw, 6, false).pts;
   // 高斯平滑掉手抖
-  const smoothPass = (q, r) => q.map((_, i) => { let x = 0, z = 0, w = 0; for (let k = -r; k <= r; k++) { let j = i + k; if (closed) j = mod(j, q.length); else if (j < 0 || j >= q.length) continue; const g = Math.exp(-(k * k) / (r * r * 0.5)); x += q[j][0] * g; z += q[j][1] * g; w += g; } return [x / w, z / w]; });
-  if (closed) { const gap = resample([b, a], 6, false).pts.slice(1, -1); p = p.concat(gap); }
-  const e0 = p[0], e1 = p[p.length - 1]; p = smoothPass(p, 3); if (!closed) { p[0] = e0; p[p.length - 1] = e1; }
+  const smoothPass = (q, r) =>
+    q.map((_, i) => {
+      let x = 0,
+        z = 0,
+        w = 0;
+      for (let k = -r; k <= r; k++) {
+        let j = i + k;
+        if (closed) j = mod(j, q.length);
+        else if (j < 0 || j >= q.length) continue;
+        const g = Math.exp(-(k * k) / (r * r * 0.5));
+        x += q[j][0] * g;
+        z += q[j][1] * g;
+        w += g;
+      }
+      return [x / w, z / w];
+    });
+  if (closed) {
+    const gap = resample([b, a], 6, false).pts.slice(1, -1);
+    p = p.concat(gap);
+  }
+  const e0 = p[0],
+    e1 = p[p.length - 1];
+  p = smoothPass(p, 3);
+  if (!closed) {
+    p[0] = e0;
+    p[p.length - 1] = e1;
+  }
   // 控制点越少越好调整：在 4 米误差内尽量精简，平均约 70 米一个点
-  let s; for (const tol of [1.6, 2.4, 3.2, 4]) { s = simplify(closed ? [...p, p[0]] : p, tol); if (closed) s = s.slice(0, -1); if (s.length <= Math.max(8, L / 70)) break; }
+  let s;
+  for (const tol of [1.6, 2.4, 3.2, 4]) {
+    s = simplify(closed ? [...p, p[0]] : p, tol);
+    if (closed) s = s.slice(0, -1);
+    if (s.length <= Math.max(8, L / 70)) break;
+  }
   return { pts: s.map((q) => [Math.round(q[0] * 2) / 2, Math.round(q[1] * 2) / 2]), closed };
 }
 
@@ -90,212 +251,709 @@ export function strokeToPoints(raw, closeDist = 60) {
  * 只依赖控制点，所以地图、编辑器、联机各端算出来的都一样。
  */
 function pickStart(dense) {
-  const q = resample(dense, 8, true), P = q.pts, n = P.length; if (n < 24) return dense;
-  const gap = Math.ceil(64 / q.ds), bad = new Float32Array(n);
+  const q = resample(dense, 8, true),
+    P = q.pts,
+    n = P.length;
+  if (n < 24) return dense;
+  const gap = Math.ceil(64 / q.ds),
+    bad = new Float32Array(n);
   for (let i = 0; i < n; i++) {
     let d = 1e9;
-    for (let j = 0; j < n; j++) { const g = Math.abs(i - j); if (Math.min(g, n - g) < gap) continue; const e = hypot2(P[i][0] - P[j][0], P[i][1] - P[j][1]); if (e < d) d = e; }
-    const a = P[mod(i - 1, n)], b = P[i], c = P[mod(i + 1, n)], turn = Math.abs(wrapAngle(Math.atan2(c[1] - b[1], c[0] - b[0]) - Math.atan2(b[1] - a[1], b[0] - a[0]))) / q.ds;
+    for (let j = 0; j < n; j++) {
+      const g = Math.abs(i - j);
+      if (Math.min(g, n - g) < gap) continue;
+      const e = hypot2(P[i][0] - P[j][0], P[i][1] - P[j][1]);
+      if (e < d) d = e;
+    }
+    const a = P[mod(i - 1, n)],
+      b = P[i],
+      c = P[mod(i + 1, n)],
+      turn = Math.abs(wrapAngle(Math.atan2(c[1] - b[1], c[0] - b[0]) - Math.atan2(b[1] - a[1], b[0] - a[0]))) / q.ds;
     bad[i] = 3 * clamp(1 - (d - 8) / 22, 0, 1) + Math.min(2, turn * 30);
   }
-  const cost = (i) => { let m = 0; for (let k = -4; k <= 3; k++) m = Math.max(m, bad[mod(i + k, n)]); return m; };
+  const cost = (i) => {
+    let m = 0;
+    for (let k = -4; k <= 3; k++) m = Math.max(m, bad[mod(i + k, n)]);
+    return m;
+  };
   if (cost(0) < 0.9) return dense;
-  let best = 0, bc = 1e9;
-  for (let k = 0; k < n; k++) { const c = cost(k) + Math.min(k, n - k) * q.ds * 0.004; if (c < bc) { bc = c; best = k; } }
+  let best = 0,
+    bc = 1e9;
+  for (let k = 0; k < n; k++) {
+    const c = cost(k) + Math.min(k, n - k) * q.ds * 0.004;
+    if (c < bc) {
+      bc = c;
+      best = k;
+    }
+  }
   if (!best) return dense;
-  let l = 0, i = 0; const goal = best * q.ds, D = dense.length;
-  while (i < D - 1 && l < goal) { const a = dense[i], b = dense[i + 1]; l += hypot2(b[0] - a[0], b[1] - a[1]); i++; }
+  let l = 0,
+    i = 0;
+  const goal = best * q.ds,
+    D = dense.length;
+  while (i < D - 1 && l < goal) {
+    const a = dense[i],
+      b = dense[i + 1];
+    l += hypot2(b[0] - a[0], b[1] - a[1]);
+    i++;
+  }
   return [...dense.slice(i), ...dense.slice(0, i)];
 }
 
 /** 控制点 → 平滑等距中心线（2D） */
 export function centerline(ctrl, closed, ds = 2) {
-  const n = ctrl.length; const dense = [], tmp = [0, 0];
-  if (n === 2) { dense.push(...ctrl); }
-  else {
-    const at = (i) => closed ? ctrl[mod(i, n)] : i < 0 ? [2 * ctrl[0][0] - ctrl[1][0], 2 * ctrl[0][1] - ctrl[1][1]] : i >= n ? [2 * ctrl[n - 1][0] - ctrl[n - 2][0], 2 * ctrl[n - 1][1] - ctrl[n - 2][1]] : ctrl[i];
+  const n = ctrl.length;
+  const dense = [],
+    tmp = [0, 0];
+  if (n === 2) {
+    dense.push(...ctrl);
+  } else {
+    const at = (i) =>
+      closed
+        ? ctrl[mod(i, n)]
+        : i < 0
+          ? [2 * ctrl[0][0] - ctrl[1][0], 2 * ctrl[0][1] - ctrl[1][1]]
+          : i >= n
+            ? [2 * ctrl[n - 1][0] - ctrl[n - 2][0], 2 * ctrl[n - 1][1] - ctrl[n - 2][1]]
+            : ctrl[i];
     const segs = closed ? n : n - 1;
-    for (let i = 0; i < segs; i++) { const a = at(i - 1), b = at(i), c = at(i + 1), d = at(i + 2); const k = clamp(Math.ceil(hypot2(c[0] - b[0], c[1] - b[1]) / 3), 3, 40); for (let j = 0; j < k; j++) { catmull(a, b, c, d, j / k, tmp); if (isFinite(tmp[0]) && isFinite(tmp[1])) dense.push([tmp[0], tmp[1]]); } }
+    for (let i = 0; i < segs; i++) {
+      const a = at(i - 1),
+        b = at(i),
+        c = at(i + 1),
+        d = at(i + 2);
+      const k = clamp(Math.ceil(hypot2(c[0] - b[0], c[1] - b[1]) / 3), 3, 40);
+      for (let j = 0; j < k; j++) {
+        catmull(a, b, c, d, j / k, tmp);
+        if (isFinite(tmp[0]) && isFinite(tmp[1])) dense.push([tmp[0], tmp[1]]);
+      }
+    }
     if (!closed) dense.push(ctrl[n - 1]);
   }
-  let r = resample(closed && n > 2 ? pickStart(dense) : dense, ds, closed), p = r.pts; const N = p.length;
-  const idx = (i) => closed ? mod(i, N) : clamp(i, 0, N - 1);
+  let r = resample(closed && n > 2 ? pickStart(dense) : dense, ds, closed),
+    p = r.pts;
+  const N = p.length;
+  const idx = (i) => (closed ? mod(i, N) : clamp(i, 0, N - 1));
   // 平滑 + 最小半径约束
-  const K = 3; const q = p.map((v) => v.slice());
+  const K = 3;
+  const q = p.map((v) => v.slice());
   for (let it = 0; it < 90; it++) {
     let hot = 0;
     for (let i = 0; i < N; i++) {
-      if (!closed && (i < 2 || i > N - 3)) { q[i][0] = p[i][0]; q[i][1] = p[i][1]; continue; }
-      const a = p[idx(i - K)], b = p[i], c = p[idx(i + K)]; const ux = b[0] - a[0], uz = b[1] - a[1], vx = c[0] - b[0], vz = c[1] - b[1], wx = c[0] - a[0], wz = c[1] - a[1];
-      const area = Math.abs(ux * vz - uz * vx), R = area > 1e-6 ? (hypot2(ux, uz) * hypot2(vx, vz) * hypot2(wx, wz)) / (2 * area) : 1e9;
-      const back = ux * vx + uz * vz < 0; let k = it < 3 ? 0.25 : 0; if (R < MIN_R || back) { k = 0.45; hot++; }
-      const m0 = p[idx(i - 1)], m1 = p[idx(i + 1)], mx = R < MIN_R ? (a[0] + c[0]) / 2 : (m0[0] + m1[0]) / 2, mz = R < MIN_R ? (a[1] + c[1]) / 2 : (m0[1] + m1[1]) / 2;
-      q[i][0] = lerp(b[0], mx, k); q[i][1] = lerp(b[1], mz, k);
+      if (!closed && (i < 2 || i > N - 3)) {
+        q[i][0] = p[i][0];
+        q[i][1] = p[i][1];
+        continue;
+      }
+      const a = p[idx(i - K)],
+        b = p[i],
+        c = p[idx(i + K)];
+      const ux = b[0] - a[0],
+        uz = b[1] - a[1],
+        vx = c[0] - b[0],
+        vz = c[1] - b[1],
+        wx = c[0] - a[0],
+        wz = c[1] - a[1];
+      const area = Math.abs(ux * vz - uz * vx),
+        R = area > 1e-6 ? (hypot2(ux, uz) * hypot2(vx, vz) * hypot2(wx, wz)) / (2 * area) : 1e9;
+      const back = ux * vx + uz * vz < 0;
+      let k = it < 3 ? 0.25 : 0;
+      if (R < MIN_R || back) {
+        k = 0.45;
+        hot++;
+      }
+      const m0 = p[idx(i - 1)],
+        m1 = p[idx(i + 1)],
+        mx = R < MIN_R ? (a[0] + c[0]) / 2 : (m0[0] + m1[0]) / 2,
+        mz = R < MIN_R ? (a[1] + c[1]) / 2 : (m0[1] + m1[1]) / 2;
+      q[i][0] = lerp(b[0], mx, k);
+      q[i][1] = lerp(b[1], mz, k);
     }
-    for (let i = 0; i < N; i++) { p[i][0] = q[i][0]; p[i][1] = q[i][1]; }
+    for (let i = 0; i < N; i++) {
+      p[i][0] = q[i][0];
+      p[i][1] = q[i][1];
+    }
     if (it >= 3 && !hot) break;
-    if (it % 12 === 11) { const rr = resample(p, r.ds, closed); if (rr.pts.length === N) for (let i = 0; i < N; i++) { p[i][0] = rr.pts[i][0]; p[i][1] = rr.pts[i][1]; } }
+    if (it % 12 === 11) {
+      const rr = resample(p, r.ds, closed);
+      if (rr.pts.length === N)
+        for (let i = 0; i < N; i++) {
+          p[i][0] = rr.pts[i][0];
+          p[i][1] = rr.pts[i][1];
+        }
+    }
   }
-  r = resample(p, ds, closed); return r;
+  r = resample(p, ds, closed);
+  return r;
 }
 
 export class Track {
   /** heightFn(x,z)：自然地形高度 */
   constructor(def, heightFn) {
-    this.def = def; this.closed = def.closed; const hw = this.hw = def.width / 2; this.surface = SURFACES[def.surface] || SURFACES.asphalt;
-    const c = centerline(def.pts, def.closed, 2); const p = c.pts, n = this.n = p.length; this.ds = c.ds; this.len = def.closed ? c.ds * n : c.ds * (n - 1);
+    this.def = def;
+    this.closed = def.closed;
+    const hw = (this.hw = def.width / 2);
+    this.surface = SURFACES[def.surface] || SURFACES.asphalt;
+    const c = centerline(def.pts, def.closed, 2);
+    const p = c.pts,
+      n = (this.n = p.length);
+    this.ds = c.ds;
+    this.len = def.closed ? c.ds * n : c.ds * (n - 1);
     const F = () => new Float32Array(n);
-    this.x = F(); this.z = F(); this.y = F(); this.tx = F(); this.tz = F(); this.k = F(); this.bank = F(); this.grade = F(); this.g0 = F(); this.bridge = new Uint8Array(n); this.over = new Uint8Array(n); this.line = F(); this.vmax = F();
-    for (let i = 0; i < n; i++) { this.x[i] = p[i][0]; this.z[i] = p[i][1]; }
-    this._tangents(); this._cross(); this._elevation(heightFn); this._bank(); this._grid(); this._racing(); this._features();
+    this.x = F();
+    this.z = F();
+    this.y = F();
+    this.tx = F();
+    this.tz = F();
+    this.k = F();
+    this.bank = F();
+    this.grade = F();
+    this.g0 = F();
+    this.bridge = new Uint8Array(n);
+    this.over = new Uint8Array(n);
+    this.line = F();
+    this.vmax = F();
+    for (let i = 0; i < n; i++) {
+      this.x[i] = p[i][0];
+      this.z[i] = p[i][1];
+    }
+    this._tangents();
+    this._cross();
+    this._elevation(heightFn);
+    this._bank();
+    this._grid();
+    this._racing();
+    this._features();
   }
-  i(k) { return this.closed ? mod(k, this.n) : clamp(k, 0, this.n - 1); }
+  i(k) {
+    return this.closed ? mod(k, this.n) : clamp(k, 0, this.n - 1);
+  }
 
   _tangents() {
     const { n, x, z, tx, tz, k } = this;
-    for (let i = 0; i < n; i++) { const a = this.i(i - 1), b = this.i(i + 1); let dx = x[b] - x[a], dz = z[b] - z[a]; const l = hypot2(dx, dz) || 1; tx[i] = dx / l; tz[i] = dz / l; }
+    for (let i = 0; i < n; i++) {
+      const a = this.i(i - 1),
+        b = this.i(i + 1);
+      let dx = x[b] - x[a],
+        dz = z[b] - z[a];
+      const l = hypot2(dx, dz) || 1;
+      tx[i] = dx / l;
+      tz[i] = dz / l;
+    }
     const raw = new Float32Array(n);
-    for (let i = 0; i < n; i++) { const a = this.i(i - 2), b = this.i(i + 2); const da = wrapAngle(Math.atan2(tz[b], tx[b]) - Math.atan2(tz[a], tx[a])); raw[i] = da / (4 * this.ds); }   // 正值为右转（xz 平面，z 向下看）
+    for (let i = 0; i < n; i++) {
+      const a = this.i(i - 2),
+        b = this.i(i + 2);
+      const da = wrapAngle(Math.atan2(tz[b], tx[b]) - Math.atan2(tz[a], tx[a]));
+      raw[i] = da / (4 * this.ds);
+    } // 正值为右转（xz 平面，z 向下看）
     this._gauss(raw, k, 3);
   }
   _gauss(src, dst, r) {
-    const n = this.n, w = []; for (let k = -r; k <= r; k++) w.push(Math.exp(-(k * k) / (r * r * 0.45)));
+    const n = this.n,
+      w = [];
+    for (let k = -r; k <= r; k++) w.push(Math.exp(-(k * k) / (r * r * 0.45)));
     const out = new Float32Array(n);
-    for (let i = 0; i < n; i++) { let s = 0, t = 0; for (let k = -r; k <= r; k++) { s += src[this.i(i + k)] * w[k + r]; t += w[k + r]; } out[i] = s / t; }
-    dst.set(out); return dst;
+    for (let i = 0; i < n; i++) {
+      let s = 0,
+        t = 0;
+      for (let k = -r; k <= r; k++) {
+        s += src[this.i(i + k)] * w[k + r];
+        t += w[k + r];
+      }
+      out[i] = s / t;
+    }
+    dst.set(out);
+    return dst;
   }
 
   // 自相交检测：网格哈希 + 线段求交
   _cross() {
-    const { n, x, z } = this; const S = 12, map = new Map(); this.crossings = [];
-    const segs = this.closed ? n : n - 1; const minGap = Math.round(36 / this.ds);
+    const { n, x, z } = this;
+    const S = 12,
+      map = new Map();
+    this.crossings = [];
+    const segs = this.closed ? n : n - 1;
+    const minGap = Math.round(36 / this.ds);
     const key = (a, b) => (a + 4096) * 16384 + (b + 4096);
     for (let i = 0; i < segs; i++) {
-      const j = this.i(i + 1); const cx = Math.floor((x[i] + x[j]) / 2 / S), cz = Math.floor((z[i] + z[j]) / 2 / S);
-      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const o of map.get(key(cx + a, cz + b)) || []) {
-        let g = Math.abs(i - o); if (this.closed) g = Math.min(g, n - g); if (g < minGap) continue;
-        const oj = this.i(o + 1); const rx = x[j] - x[i], rz = z[j] - z[i], sx = x[oj] - x[o], sz = z[oj] - z[o], d = rx * sz - rz * sx; if (Math.abs(d) < 1e-6) continue;
-        const qx = x[o] - x[i], qz = z[o] - z[i], t = (qx * sz - qz * sx) / d, u = (qx * rz - qz * rx) / d;
-        if (t >= 0 && t < 1 && u >= 0 && u < 1) this.crossings.push({ a: o, b: i, x: x[i] + rx * t, z: z[i] + rz * t, sin: Math.abs(d) / (hypot2(rx, rz) * hypot2(sx, sz)) });
-      }
-      const k = key(cx, cz); if (!map.has(k)) map.set(k, []); map.get(k).push(i);
+      const j = this.i(i + 1);
+      const cx = Math.floor((x[i] + x[j]) / 2 / S),
+        cz = Math.floor((z[i] + z[j]) / 2 / S);
+      for (let a = -1; a <= 1; a++)
+        for (let b = -1; b <= 1; b++)
+          for (const o of map.get(key(cx + a, cz + b)) || []) {
+            let g = Math.abs(i - o);
+            if (this.closed) g = Math.min(g, n - g);
+            if (g < minGap) continue;
+            const oj = this.i(o + 1);
+            const rx = x[j] - x[i],
+              rz = z[j] - z[i],
+              sx = x[oj] - x[o],
+              sz = z[oj] - z[o],
+              d = rx * sz - rz * sx;
+            if (Math.abs(d) < 1e-6) continue;
+            const qx = x[o] - x[i],
+              qz = z[o] - z[i],
+              t = (qx * sz - qz * sx) / d,
+              u = (qx * rz - qz * rx) / d;
+            if (t >= 0 && t < 1 && u >= 0 && u < 1)
+              this.crossings.push({
+                a: o,
+                b: i,
+                x: x[i] + rx * t,
+                z: z[i] + rz * t,
+                sin: Math.abs(d) / (hypot2(rx, rz) * hypot2(sx, sz)),
+              });
+          }
+      const k = key(cx, cz);
+      if (!map.has(k)) map.set(k, []);
+      map.get(k).push(i);
     }
   }
 
   _elevation(hf) {
-    const { n, x, z, y, g0, ds } = this; const water = 0;
-    for (let i = 0; i < n; i++) { const a = hf(x[i], z[i]), rx = -this.tz[i], rz = this.tx[i]; g0[i] = a; y[i] = Math.max((a * 2 + hf(x[i] + rx * 5, z[i] + rz * 5) + hf(x[i] - rx * 5, z[i] - rz * 5)) / 4, a * 0.6 + 0.2); }
-    const minY = water + 2.1; for (let i = 0; i < n; i++) y[i] = Math.max(y[i], minY);
-    const sg = Math.round(26 / ds); this._gauss(y, y, sg); this._gauss(y, y, Math.round(sg / 2));
-    if (this.def.elev && this.def.elev.length > 1) { // 玩家自定海拔
-      const e = this.def.elev, m = e.length; const off = new Float32Array(n);
-      for (let i = 0; i < n; i++) { const t = this.closed ? (i / n) * m : (i / (n - 1)) * (m - 1), a = Math.floor(t), f = t - a, s = f * f * (3 - 2 * f); const p = e[this.closed ? a % m : Math.min(a, m - 1)], q = e[this.closed ? (a + 1) % m : Math.min(a + 1, m - 1)]; off[i] = lerp(p, q, s); }
-      this._gauss(off, off, 6); for (let i = 0; i < n; i++) y[i] = Math.max(y[i] + off[i], minY);
+    const { n, x, z, y, g0, ds } = this;
+    const water = 0;
+    for (let i = 0; i < n; i++) {
+      const a = hf(x[i], z[i]),
+        rx = -this.tz[i],
+        rz = this.tx[i];
+      g0[i] = a;
+      y[i] = Math.max((a * 2 + hf(x[i] + rx * 5, z[i] + rz * 5) + hf(x[i] - rx * 5, z[i] - rz * 5)) / 4, a * 0.6 + 0.2);
     }
-    const limit = (g) => { // 纵坡限制：双向扫描取平均
-      const up = Float32Array.from(y), dn = Float32Array.from(y), m = g * ds, R = this.closed ? 2 * n : n;
-      for (let q = 1; q < R; q++) { const i = q % n, a = this.i(i - 1); up[i] = Math.min(up[i], up[a] + m); dn[i] = Math.max(dn[i], dn[a] - m); }
-      for (let q = R - 2; q >= 0; q--) { const i = q % n, a = this.i(i + 1); up[i] = Math.min(up[i], up[a] + m); dn[i] = Math.max(dn[i], dn[a] - m); }
+    const minY = water + 2.1;
+    for (let i = 0; i < n; i++) y[i] = Math.max(y[i], minY);
+    const sg = Math.round(26 / ds);
+    this._gauss(y, y, sg);
+    this._gauss(y, y, Math.round(sg / 2));
+    if (this.def.elev && this.def.elev.length > 1) {
+      // 玩家自定海拔
+      const e = this.def.elev,
+        m = e.length;
+      const off = new Float32Array(n);
+      for (let i = 0; i < n; i++) {
+        const t = this.closed ? (i / n) * m : (i / (n - 1)) * (m - 1),
+          a = Math.floor(t),
+          f = t - a,
+          s = f * f * (3 - 2 * f);
+        const p = e[this.closed ? a % m : Math.min(a, m - 1)],
+          q = e[this.closed ? (a + 1) % m : Math.min(a + 1, m - 1)];
+        off[i] = lerp(p, q, s);
+      }
+      this._gauss(off, off, 6);
+      for (let i = 0; i < n; i++) y[i] = Math.max(y[i] + off[i], minY);
+    }
+    const limit = (g) => {
+      // 纵坡限制：双向扫描取平均
+      const up = Float32Array.from(y),
+        dn = Float32Array.from(y),
+        m = g * ds,
+        R = this.closed ? 2 * n : n;
+      for (let q = 1; q < R; q++) {
+        const i = q % n,
+          a = this.i(i - 1);
+        up[i] = Math.min(up[i], up[a] + m);
+        dn[i] = Math.max(dn[i], dn[a] - m);
+      }
+      for (let q = R - 2; q >= 0; q--) {
+        const i = q % n,
+          a = this.i(i + 1);
+        up[i] = Math.min(up[i], up[a] + m);
+        dn[i] = Math.max(dn[i], dn[a] - m);
+      }
       for (let i = 0; i < n; i++) y[i] = (up[i] + dn[i]) / 2;
     };
-    limit(0.085); this._gauss(y, y, 7);
+    limit(0.085);
+    this._gauss(y, y, 7);
     // 立交：让一条从另一条上方通过
-    const cr = this.crossings.map((c) => { let a = c.a, b = c.b; if (y[a] > y[b]) [a, b] = [b, a]; return { ...c, lo: a, hi: b }; });
+    const cr = this.crossings.map((c) => {
+      let a = c.a,
+        b = c.b;
+      if (y[a] > y[b]) [a, b] = [b, a];
+      return { ...c, lo: a, hi: b };
+    });
     this.crossings = cr;
     for (let it = 0; it < 5; it++) {
       let worst = 0;
       for (const c of cr) {
-        const need = CLEAR - (y[c.hi] - y[c.lo]); if (need <= 0.05) continue; worst = Math.max(worst, need);
-        const flat = Math.round((this.hw + 7) / Math.max(c.sin, 0.35) / ds), L = Math.round(Math.max(56, need * 17) / ds);
-        for (let k = -L - flat; k <= L + flat; k++) { if (!this.closed && (c.hi + k < 0 || c.hi + k >= n)) continue; const i = this.i(c.hi + k), d = Math.abs(k) <= flat ? 0 : (Math.abs(k) - flat) / L; y[i] += (need + 0.25) * (1 - smooth(0, 1, d)); }
+        const need = CLEAR - (y[c.hi] - y[c.lo]);
+        if (need <= 0.05) continue;
+        worst = Math.max(worst, need);
+        const flat = Math.round((this.hw + 7) / Math.max(c.sin, 0.35) / ds),
+          L = Math.round(Math.max(56, need * 17) / ds);
+        for (let k = -L - flat; k <= L + flat; k++) {
+          if (!this.closed && (c.hi + k < 0 || c.hi + k >= n)) continue;
+          const i = this.i(c.hi + k),
+            d = Math.abs(k) <= flat ? 0 : (Math.abs(k) - flat) / L;
+          y[i] += (need + 0.25) * (1 - smooth(0, 1, d));
+        }
       }
       if (!worst) break;
     }
-    limit(0.125); this._gauss(y, y, 3);
+    limit(0.125);
+    this._gauss(y, y, 3);
     // 近距离重叠的路段（反复涂抹同一处）合并高度
     this._mergeClose();
-    for (const c of cr) { const f = Math.round((this.hw + 9) / Math.max(c.sin, 0.35) / ds); for (let k = -f; k <= f; k++) if (this.closed || (c.hi + k >= 0 && c.hi + k < n)) this.over[this.i(c.hi + k)] = 1; }
-    for (let i = 0; i < n; i++) { const a = this.i(i - 1), b = this.i(i + 1); this.grade[i] = (y[b] - y[a]) / (hypot2(x[b] - x[a], z[b] - z[a]) || 1); }
+    for (const c of cr) {
+      const f = Math.round((this.hw + 9) / Math.max(c.sin, 0.35) / ds);
+      for (let k = -f; k <= f; k++) if (this.closed || (c.hi + k >= 0 && c.hi + k < n)) this.over[this.i(c.hi + k)] = 1;
+    }
+    for (let i = 0; i < n; i++) {
+      const a = this.i(i - 1),
+        b = this.i(i + 1);
+      this.grade[i] = (y[b] - y[a]) / (hypot2(x[b] - x[a], z[b] - z[a]) || 1);
+    }
     // 桥：离地较高、跨水或上跨
-    const raw = new Uint8Array(n); for (let i = 0; i < n; i++) raw[i] = this.over[i] || g0[i] < 0.35 || y[i] - g0[i] > 4.2 ? 1 : 0;
-    const w = Math.round(7 / ds); for (let i = 0; i < n; i++) { let v = 0; for (let k = -w; k <= w; k++) if (raw[this.i(i + k)]) v = 1; this.bridge[i] = v; }
-    let gap = 0; const m = Math.round(16 / ds); for (let q = 0; q < n * 2; q++) { const i = q % n; if (this.bridge[i]) { if (gap > 0 && gap < m && q > gap) for (let k = 1; k <= gap; k++) this.bridge[this.i(i - k)] = 1; gap = 0; } else gap++; }
-    let mn = 1e9, mx = -1e9, asc = 0; for (let i = 0; i < n; i++) { mn = Math.min(mn, y[i]); mx = Math.max(mx, y[i]); if (i && y[i] > y[i - 1]) asc += y[i] - y[i - 1]; } this.minY = mn; this.maxY = mx; this.ascent = asc;
+    const raw = new Uint8Array(n);
+    for (let i = 0; i < n; i++) raw[i] = this.over[i] || g0[i] < 0.35 || y[i] - g0[i] > 4.2 ? 1 : 0;
+    const w = Math.round(7 / ds);
+    for (let i = 0; i < n; i++) {
+      let v = 0;
+      for (let k = -w; k <= w; k++) if (raw[this.i(i + k)]) v = 1;
+      this.bridge[i] = v;
+    }
+    let gap = 0;
+    const m = Math.round(16 / ds);
+    for (let q = 0; q < n * 2; q++) {
+      const i = q % n;
+      if (this.bridge[i]) {
+        if (gap > 0 && gap < m && q > gap) for (let k = 1; k <= gap; k++) this.bridge[this.i(i - k)] = 1;
+        gap = 0;
+      } else gap++;
+    }
+    let mn = 1e9,
+      mx = -1e9,
+      asc = 0;
+    for (let i = 0; i < n; i++) {
+      mn = Math.min(mn, y[i]);
+      mx = Math.max(mx, y[i]);
+      if (i && y[i] > y[i - 1]) asc += y[i] - y[i - 1];
+    }
+    this.minY = mn;
+    this.maxY = mx;
+    this.ascent = asc;
   }
   _mergeClose() {
-    const { n, x, z, y } = this; const S = 10, map = new Map(), key = (a, b) => (a + 4096) * 16384 + (b + 4096), R = this.hw * 2 + 1.5, gapMin = Math.round(30 / this.ds);
-    for (let i = 0; i < n; i++) { const k = key(Math.floor(x[i] / S), Math.floor(z[i] / S)); if (!map.has(k)) map.set(k, []); map.get(k).push(i); }
-    const isX = (i, j) => this.crossings.some((c) => { const d = (a, b) => { const g = Math.abs(a - b); return this.closed ? Math.min(g, n - g) : g; }; return Math.min(d(i, c.a) + d(j, c.b), d(i, c.b) + d(j, c.a)) < 46; });
-    for (let it = 0; it < 4; it++) { const t = Float32Array.from(y);
-      for (let i = 0; i < n; i++) { let s = y[i], w = 1; const cx = Math.floor(x[i] / S), cz = Math.floor(z[i] / S);
-        for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const j of map.get(key(cx + a, cz + b)) || []) { let g = Math.abs(i - j); if (this.closed) g = Math.min(g, n - g); if (g < gapMin) continue; const d = hypot2(x[i] - x[j], z[i] - z[j]); if (d < R && !isX(i, j)) { const k = 1 - d / R; s += y[j] * k; w += k; } }
-        t[i] = s / w; }
-      y.set(t); this._gauss(y, y, 4); }
+    const { n, x, z, y } = this;
+    const S = 10,
+      map = new Map(),
+      key = (a, b) => (a + 4096) * 16384 + (b + 4096),
+      R = this.hw * 2 + 1.5,
+      gapMin = Math.round(30 / this.ds);
+    for (let i = 0; i < n; i++) {
+      const k = key(Math.floor(x[i] / S), Math.floor(z[i] / S));
+      if (!map.has(k)) map.set(k, []);
+      map.get(k).push(i);
+    }
+    const isX = (i, j) =>
+      this.crossings.some((c) => {
+        const d = (a, b) => {
+          const g = Math.abs(a - b);
+          return this.closed ? Math.min(g, n - g) : g;
+        };
+        return Math.min(d(i, c.a) + d(j, c.b), d(i, c.b) + d(j, c.a)) < 46;
+      });
+    for (let it = 0; it < 4; it++) {
+      const t = Float32Array.from(y);
+      for (let i = 0; i < n; i++) {
+        let s = y[i],
+          w = 1;
+        const cx = Math.floor(x[i] / S),
+          cz = Math.floor(z[i] / S);
+        for (let a = -1; a <= 1; a++)
+          for (let b = -1; b <= 1; b++)
+            for (const j of map.get(key(cx + a, cz + b)) || []) {
+              let g = Math.abs(i - j);
+              if (this.closed) g = Math.min(g, n - g);
+              if (g < gapMin) continue;
+              const d = hypot2(x[i] - x[j], z[i] - z[j]);
+              if (d < R && !isX(i, j)) {
+                const k = 1 - d / R;
+                s += y[j] * k;
+                w += k;
+              }
+            }
+        t[i] = s / w;
+      }
+      y.set(t);
+      this._gauss(y, y, 4);
+    }
   }
 
-  _bank() { const t = new Float32Array(this.n); for (let i = 0; i < this.n; i++) t[i] = clamp(this.k[i] * 3.4, -0.11, 0.11) * (this.over[i] ? 0.5 : 1); this._gauss(t, this.bank, 7); }
+  _bank() {
+    const t = new Float32Array(this.n);
+    for (let i = 0; i < this.n; i++) t[i] = clamp(this.k[i] * 3.4, -0.11, 0.11) * (this.over[i] ? 0.5 : 1);
+    this._gauss(t, this.bank, 7);
+  }
 
-  _grid() { const S = this.cell = 16; this.map = new Map(); for (let i = 0; i < this.n; i++) { const k = (Math.floor(this.x[i] / S) + 4096) * 16384 + Math.floor(this.z[i] / S) + 4096; if (!this.map.has(k)) this.map.set(k, []); this.map.get(k).push(i); } }
+  _grid() {
+    const S = (this.cell = 16);
+    this.map = new Map();
+    for (let i = 0; i < this.n; i++) {
+      const k = (Math.floor(this.x[i] / S) + 4096) * 16384 + Math.floor(this.z[i] / S) + 4096;
+      if (!this.map.has(k)) this.map.set(k, []);
+      this.map.get(k).push(i);
+    }
+  }
 
   // ---------- 查询 ----------
   /** 在 (x,z) 附近找最近的路段；hint 为上次的索引（浮点）。yRef 用来区分立交上下层 */
   locate(px, pz, hint = -1, out = {}, yRef = null) {
-    const { n, x, z } = this; let bi = -1, bd = 1e18; const segs = this.closed ? n : n - 1;
+    const { n, x, z } = this;
+    let bi = -1,
+      bd = 1e18;
+    const segs = this.closed ? n : n - 1;
     const test = (i) => {
-      const j = this.i(i + 1), dx = x[j] - x[i], dz = z[j] - z[i], l2 = dx * dx + dz * dz || 1; const t = clamp(((px - x[i]) * dx + (pz - z[i]) * dz) / l2, 0, 1);
-      const ex = px - x[i] - t * dx, ez = pz - z[i] - t * dz; let d = ex * ex + ez * ez; if (yRef !== null) { const h = lerp(this.y[i], this.y[j], t) - yRef; d += h > 1.2 ? 900 : h < -8 ? 60 : 0; } if (d < bd) { bd = d; bi = i + t; }
+      const j = this.i(i + 1),
+        dx = x[j] - x[i],
+        dz = z[j] - z[i],
+        l2 = dx * dx + dz * dz || 1;
+      const t = clamp(((px - x[i]) * dx + (pz - z[i]) * dz) / l2, 0, 1);
+      const ex = px - x[i] - t * dx,
+        ez = pz - z[i] - t * dz;
+      let d = ex * ex + ez * ez;
+      if (yRef !== null) {
+        const h = lerp(this.y[i], this.y[j], t) - yRef;
+        d += h > 1.2 ? 900 : h < -8 ? 60 : 0;
+      }
+      if (d < bd) {
+        bd = d;
+        bi = i + t;
+      }
     };
-    if (hint >= 0) { const h = Math.floor(hint); for (let k = -10; k <= 14; k++) { const i = h + k; if (this.closed) test(mod(i, n)); else if (i >= 0 && i < segs) test(i); } }
+    if (hint >= 0) {
+      const h = Math.floor(hint);
+      for (let k = -10; k <= 14; k++) {
+        const i = h + k;
+        if (this.closed) test(mod(i, n));
+        else if (i >= 0 && i < segs) test(i);
+      }
+    }
     if (hint < 0 || bd > 196) {
-      const S = this.cell, cx = Math.floor(px / S), cz = Math.floor(pz / S); const b0 = bd; let any = false;
-      for (let r = 0; r <= 4; r++) { for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) { if (Math.max(Math.abs(a), Math.abs(b)) !== r) continue; const l = this.map.get((cx + a + 4096) * 16384 + cz + b + 4096); if (l) { any = true; for (const i of l) { if (i < segs) test(i); if (i > 0 || this.closed) test(this.i(i - 1)); } } } if (any && r >= 1 && Math.sqrt(bd) < r * S) break; }
+      const S = this.cell,
+        cx = Math.floor(px / S),
+        cz = Math.floor(pz / S);
+      const b0 = bd;
+      let any = false;
+      for (let r = 0; r <= 4; r++) {
+        for (let a = -r; a <= r; a++)
+          for (let b = -r; b <= r; b++) {
+            if (Math.max(Math.abs(a), Math.abs(b)) !== r) continue;
+            const l = this.map.get((cx + a + 4096) * 16384 + cz + b + 4096);
+            if (l) {
+              any = true;
+              for (const i of l) {
+                if (i < segs) test(i);
+                if (i > 0 || this.closed) test(this.i(i - 1));
+              }
+            }
+          }
+        if (any && r >= 1 && Math.sqrt(bd) < r * S) break;
+      }
       if (!any && b0 > 1e17) for (let i = 0; i < segs; i += 6) test(i);
     }
     return this.at(bi, px, pz, out);
   }
   /** 浮点索引处的插值信息 */
   at(fi, px, pz, o = {}) {
-    const n = this.n; if (this.closed) fi = mod(fi, n); else fi = clamp(fi, 0, n - 1); const i = Math.floor(fi), t = fi - i, j = this.i(i + 1); const L = (a) => a[i] + (a[j] - a[i]) * t;
-    o.fi = fi; o.i = i; o.s = fi * this.ds; o.x = L(this.x); o.z = L(this.z); o.y = L(this.y); let tx = L(this.tx), tz = L(this.tz); const l = hypot2(tx, tz) || 1; o.tx = tx / l; o.tz = tz / l; o.k = L(this.k); o.bank = L(this.bank); o.grade = L(this.grade); o.bridge = this.bridge[i];
-    if (px !== undefined) { o.lat = (px - o.x) * -o.tz + (pz - o.z) * o.tx; } return o;
+    const n = this.n;
+    if (this.closed) fi = mod(fi, n);
+    else fi = clamp(fi, 0, n - 1);
+    const i = Math.floor(fi),
+      t = fi - i,
+      j = this.i(i + 1);
+    const L = (a) => a[i] + (a[j] - a[i]) * t;
+    o.fi = fi;
+    o.i = i;
+    o.s = fi * this.ds;
+    o.x = L(this.x);
+    o.z = L(this.z);
+    o.y = L(this.y);
+    let tx = L(this.tx),
+      tz = L(this.tz);
+    const l = hypot2(tx, tz) || 1;
+    o.tx = tx / l;
+    o.tz = tz / l;
+    o.k = L(this.k);
+    o.bank = L(this.bank);
+    o.grade = L(this.grade);
+    o.bridge = this.bridge[i];
+    if (px !== undefined) {
+      o.lat = (px - o.x) * -o.tz + (pz - o.z) * o.tx;
+    }
+    return o;
   }
   /** 路面高度（含超高与路拱） */
-  deckY(o) { return o.y - o.lat * Math.tan(o.bank) - 0.012 * Math.abs(o.lat); }
-  pos(s, lat = 0, o = {}) { this.at(s / this.ds, undefined, undefined, o); o.lat = lat; o.px = o.x - o.tz * lat; o.pz = o.z + o.tx * lat; o.py = this.deckY(o); return o; }
-  wrapS(s) { return this.closed ? mod(s, this.len) : clamp(s, 0, this.len); }
+  deckY(o) {
+    return o.y - o.lat * Math.tan(o.bank) - 0.012 * Math.abs(o.lat);
+  }
+  pos(s, lat = 0, o = {}) {
+    this.at(s / this.ds, undefined, undefined, o);
+    o.lat = lat;
+    o.px = o.x - o.tz * lat;
+    o.pz = o.z + o.tx * lat;
+    o.py = this.deckY(o);
+    return o;
+  }
+  wrapS(s) {
+    return this.closed ? mod(s, this.len) : clamp(s, 0, this.len);
+  }
 
   // ---------- 赛车线 + 速度上限 ----------
   _racing() {
-    const { n, x, z, tx, tz, line } = this; const st = 2, m = Math.floor(n / st); const px = new Float32Array(m), pz = new Float32Array(m), o = new Float32Array(m), lim = Math.max(0.4, this.hw - 1.15);
-    const ix = (k) => this.closed ? mod(k, m) : clamp(k, 0, m - 1); const X = (k) => x[k * st], Z = (k) => z[k * st], TX = (k) => tx[k * st], TZ = (k) => tz[k * st];
-    const upd = (k) => { px[k] = X(k) - TZ(k) * o[k]; pz[k] = Z(k) + TX(k) * o[k]; }; for (let k = 0; k < m; k++) upd(k);
-    for (const [step, it] of [[8, 60], [4, 80], [2, 60], [1, 40]]) for (let q = 0; q < it; q++) for (let k = 0; k < m; k++) { const a = ix(k - step), b = ix(k + step); if (!this.closed && (k < step || k >= m - step)) continue; const ex = (px[a] + px[b]) / 2 - px[k], ez = (pz[a] + pz[b]) / 2 - pz[k]; o[k] = clamp(o[k] + 0.55 * (ex * -TZ(k) + ez * TX(k)), -lim, lim); upd(k); }
-    for (let i = 0; i < n; i++) { const a = Math.min(Math.floor(i / st), m - 1), b = ix(a + 1); line[i] = lerp(o[a], o[b], (i % st) / st); } this._gauss(line, line, 3);
+    const { n, x, z, tx, tz, line } = this;
+    const st = 2,
+      m = Math.floor(n / st);
+    const px = new Float32Array(m),
+      pz = new Float32Array(m),
+      o = new Float32Array(m),
+      lim = Math.max(0.4, this.hw - 1.15);
+    const ix = (k) => (this.closed ? mod(k, m) : clamp(k, 0, m - 1));
+    const X = (k) => x[k * st],
+      Z = (k) => z[k * st],
+      TX = (k) => tx[k * st],
+      TZ = (k) => tz[k * st];
+    const upd = (k) => {
+      px[k] = X(k) - TZ(k) * o[k];
+      pz[k] = Z(k) + TX(k) * o[k];
+    };
+    for (let k = 0; k < m; k++) upd(k);
+    for (const [step, it] of [
+      [8, 60],
+      [4, 80],
+      [2, 60],
+      [1, 40],
+    ])
+      for (let q = 0; q < it; q++)
+        for (let k = 0; k < m; k++) {
+          const a = ix(k - step),
+            b = ix(k + step);
+          if (!this.closed && (k < step || k >= m - step)) continue;
+          const ex = (px[a] + px[b]) / 2 - px[k],
+            ez = (pz[a] + pz[b]) / 2 - pz[k];
+          o[k] = clamp(o[k] + 0.55 * (ex * -TZ(k) + ez * TX(k)), -lim, lim);
+          upd(k);
+        }
+    for (let i = 0; i < n; i++) {
+      const a = Math.min(Math.floor(i / st), m - 1),
+        b = ix(a + 1);
+      line[i] = lerp(o[a], o[b], (i % st) / st);
+    }
+    this._gauss(line, line, 3);
     // 曲率 → 过弯速度 → 反向刹车约束
-    const v = this.vmax, mu = this.surface.mu; const lk = this.lk = new Float32Array(n);
-    for (let i = 0; i < n; i++) { const a = this.i(i - 3), b = this.i(i + 3); const P = (q) => [x[q] - tz[q] * line[q], z[q] + tx[q] * line[q]]; const A = P(a), B = P(i), C = P(b); const ux = B[0] - A[0], uz = B[1] - A[1], vx = C[0] - B[0], vz = C[1] - B[1]; lk[i] = 2 * (ux * vz - uz * vx) / ((hypot2(ux, uz) * hypot2(vx, vz) * hypot2(C[0] - A[0], C[1] - A[1])) || 1); }
+    const v = this.vmax,
+      mu = this.surface.mu;
+    const lk = (this.lk = new Float32Array(n));
+    for (let i = 0; i < n; i++) {
+      const a = this.i(i - 3),
+        b = this.i(i + 3);
+      const P = (q) => [x[q] - tz[q] * line[q], z[q] + tx[q] * line[q]];
+      const A = P(a),
+        B = P(i),
+        C = P(b);
+      const ux = B[0] - A[0],
+        uz = B[1] - A[1],
+        vx = C[0] - B[0],
+        vz = C[1] - B[1];
+      lk[i] = (2 * (ux * vz - uz * vx)) / (hypot2(ux, uz) * hypot2(vx, vz) * hypot2(C[0] - A[0], C[1] - A[1]) || 1);
+    }
     this._gauss(lk, lk, 2);
     for (let i = 0; i < n; i++) v[i] = Math.min(30, Math.sqrt((mu * 0.86 * G9) / Math.max(Math.abs(lk[i]), 1e-4)));
-    const R = this.closed ? 2 * n : n; for (let q = R - 2; q >= 0; q--) { const i = q % n, b = this.i(i + 1); const dec = clamp(5.2 * mu + this.grade[i] * G9, 1.5, 8); v[i] = Math.min(v[i], Math.sqrt(v[b] * v[b] + 2 * dec * this.ds)); }
+    const R = this.closed ? 2 * n : n;
+    for (let q = R - 2; q >= 0; q--) {
+      const i = q % n,
+        b = this.i(i + 1);
+      const dec = clamp(5.2 * mu + this.grade[i] * G9, 1.5, 8);
+      v[i] = Math.min(v[i], Math.sqrt(v[b] * v[b] + 2 * dec * this.ds));
+    }
   }
 
   // ---------- 赛道元素：跳台、道具箱、起终点、观景点 ----------
   _features() {
-    const rng = new RNG(this.def.seed * 131 + this.n), L = this.len; this.startS = this.closed ? 0 : Math.min(30, L * 0.1); this.finishS = this.closed ? L : L - Math.min(24, L * 0.08);
-    this.ramps = []; this.boxes = []; this.fish = [];
-    const curvy = (s, a, b) => { let m = 0; for (let d = a; d <= b; d += 4) m = Math.max(m, Math.abs(this.k[this.i(Math.round((s + d) / this.ds))])); return m; };
-    const isBr = (s, a, b) => { for (let d = a; d <= b; d += 4) { const i = this.i(Math.round((s + d) / this.ds)); if (this.over[i]) return true; } return false; };
-    if (this.def.ramps) for (let s = 130 + rng.range(0, 60); s < L - 100; s += rng.range(170, 330)) { let best = null; for (let d = 0; d < 90; d += 8) { const q = s + d; if (q > L - 90) break; const c = curvy(q, -22, 46); if (c < 0.011 && !isBr(q, -10, 40) && Math.abs(this.grade[this.i(Math.round(q / this.ds))]) < 0.06) { best = q; break; } } if (best !== null) { this.ramps.push({ s: best, lat: rng.pick([-1, 0, 1]) * Math.max(0, this.hw - 2.2), w: 2.6, len: 3.4, h: 0.78 }); s = best; } }
-    const cnt = Math.max(2, Math.round(L / 210)); for (let k = 0; k < cnt; k++) { const s = ((k + 0.5) / cnt) * L; if (this.ramps.some((r) => Math.abs(r.s - s) < 14)) continue; const m = Math.max(3, Math.min(5, Math.floor(this.hw * 2 / 1.7))); for (let j = 0; j < m; j++) this.boxes.push({ s, lat: lerp(-this.hw + 1.0, this.hw - 1.0, j / (m - 1)), id: this.boxes.length }); }
+    const rng = new RNG(this.def.seed * 131 + this.n),
+      L = this.len;
+    this.startS = this.closed ? 0 : Math.min(30, L * 0.1);
+    this.finishS = this.closed ? L : L - Math.min(24, L * 0.08);
+    this.ramps = [];
+    this.boxes = [];
+    this.fish = [];
+    const curvy = (s, a, b) => {
+      let m = 0;
+      for (let d = a; d <= b; d += 4) m = Math.max(m, Math.abs(this.k[this.i(Math.round((s + d) / this.ds))]));
+      return m;
+    };
+    const isBr = (s, a, b) => {
+      for (let d = a; d <= b; d += 4) {
+        const i = this.i(Math.round((s + d) / this.ds));
+        if (this.over[i]) return true;
+      }
+      return false;
+    };
+    if (this.def.ramps)
+      for (let s = 130 + rng.range(0, 60); s < L - 100; s += rng.range(170, 330)) {
+        let best = null;
+        for (let d = 0; d < 90; d += 8) {
+          const q = s + d;
+          if (q > L - 90) break;
+          const c = curvy(q, -22, 46);
+          if (c < 0.011 && !isBr(q, -10, 40) && Math.abs(this.grade[this.i(Math.round(q / this.ds))]) < 0.06) {
+            best = q;
+            break;
+          }
+        }
+        if (best !== null) {
+          this.ramps.push({ s: best, lat: rng.pick([-1, 0, 1]) * Math.max(0, this.hw - 2.2), w: 2.6, len: 3.4, h: 0.78 });
+          s = best;
+        }
+      }
+    const cnt = Math.max(2, Math.round(L / 210));
+    for (let k = 0; k < cnt; k++) {
+      const s = ((k + 0.5) / cnt) * L;
+      if (this.ramps.some((r) => Math.abs(r.s - s) < 14)) continue;
+      const m = Math.max(3, Math.min(5, Math.floor((this.hw * 2) / 1.7)));
+      for (let j = 0; j < m; j++)
+        this.boxes.push({ s, lat: lerp(-this.hw + 1.0, this.hw - 1.0, j / (m - 1)), id: this.boxes.length });
+    }
     // 小鱼：成串排列在赛车线附近，跳台后抛物线排列
-    for (let s = 40; s < L - 30; s += rng.range(46, 90)) { const lat = clamp(this.line[this.i(Math.round(s / this.ds))] + rng.range(-1.4, 1.4), -this.hw + 0.8, this.hw - 0.8), c = rng.int(4, 6); for (let j = 0; j < c; j++) this.fish.push({ s: s + j * 2.6, lat, h: 0.75, id: this.fish.length }); }
-    for (const r of this.ramps) for (let j = 0; j < 5; j++) this.fish.push({ s: r.s + r.len + 1.8 + j * 2.6, lat: r.lat, h: 2.0 + 0.9 * Math.sin((j / 4) * Math.PI), id: this.fish.length, air: 1 });
+    for (let s = 40; s < L - 30; s += rng.range(46, 90)) {
+      const lat = clamp(this.line[this.i(Math.round(s / this.ds))] + rng.range(-1.4, 1.4), -this.hw + 0.8, this.hw - 0.8),
+        c = rng.int(4, 6);
+      for (let j = 0; j < c; j++) this.fish.push({ s: s + j * 2.6, lat, h: 0.75, id: this.fish.length });
+    }
+    for (const r of this.ramps)
+      for (let j = 0; j < 5; j++)
+        this.fish.push({
+          s: r.s + r.len + 1.8 + j * 2.6,
+          lat: r.lat,
+          h: 2.0 + 0.9 * Math.sin((j / 4) * Math.PI),
+          id: this.fish.length,
+          air: 1,
+        });
   }
 }
 
 /** 随机路线：在圆周上扰动半径并做松弛，保证不自撞得太厉害 */
 export function randomTrack(seed, opts = {}) {
-  const r = new RNG(seed), n = r.int(9, 14), size = opts.size || r.range(210, 420), pts = [], asp = r.range(0.62, 1.0), rot = r.range(0, 6.28), eight = r.chance(0.22), cx = opts.cx || 0, cz = opts.cz || 0;
-  for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2 + r.range(-0.16, 0.16), R = size * r.range(0.52, 1.08); let x = Math.cos(a) * R, z = Math.sin(a) * R * asp; if (eight) { x = Math.sin(a) * size * r.range(0.85, 1.1); z = Math.sin(2 * a) * size * 0.55 * r.range(0.8, 1.15); } pts.push([cx + x * Math.cos(rot) - z * Math.sin(rot), cz + x * Math.sin(rot) + z * Math.cos(rot)]); }
+  const r = new RNG(seed),
+    n = r.int(9, 14),
+    size = opts.size || r.range(210, 420),
+    pts = [],
+    asp = r.range(0.62, 1.0),
+    rot = r.range(0, 6.28),
+    eight = r.chance(0.22),
+    cx = opts.cx || 0,
+    cz = opts.cz || 0;
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2 + r.range(-0.16, 0.16),
+      R = size * r.range(0.52, 1.08);
+    let x = Math.cos(a) * R,
+      z = Math.sin(a) * R * asp;
+    if (eight) {
+      x = Math.sin(a) * size * r.range(0.85, 1.1);
+      z = Math.sin(2 * a) * size * 0.55 * r.range(0.8, 1.15);
+    }
+    pts.push([cx + x * Math.cos(rot) - z * Math.sin(rot), cz + x * Math.sin(rot) + z * Math.cos(rot)]);
+  }
   return pts.map((p) => [clamp(Math.round(p[0]), -790, 790), clamp(Math.round(p[1]), -790, 790)]);
 }

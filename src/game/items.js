@@ -9,4 +9,12 @@ export const ITEMS = {
 };
 export const ITEM_KEYS = Object.keys(ITEMS);
 /** rel：0 领先 … 1 垫底 */
-export function roll(rel, rnd = Math.random) { const w = ITEM_KEYS.map((k) => ITEMS[k].w(rel)); let t = rnd() * w.reduce((a, b) => a + b, 0); for (let i = 0; i < w.length; i++) { t -= w[i]; if (t <= 0) return ITEM_KEYS[i]; } return 'sardine'; }
+export function roll(rel, rnd = Math.random) {
+  const w = ITEM_KEYS.map((k) => ITEMS[k].w(rel));
+  let t = rnd() * w.reduce((a, b) => a + b, 0);
+  for (let i = 0; i < w.length; i++) {
+    t -= w[i];
+    if (t <= 0) return ITEM_KEYS[i];
+  }
+  return 'sardine';
+}
