@@ -36,12 +36,20 @@ export class Session {
     if (this.mode === 'free') this._me.auto = new Brain(this._me.sim, { level: LEVELS[1], seed: 9, relax: 1 });
   }
 
+  /** 车库换装：重建自己的骑手模型 */
+  restyle(cfg) { const e = this._me, r = e.rider; e.cfg = { ...e.cfg, ...cfg }; e.name = e.cfg.name; const n = new Rider(this.app, e.sim, e.cfg).attach(this.w); n.update(0.016, 1, this.cam); r.dispose(); e.rider = n; }
+  /** 车库里只留自己 */
+  solo(on) { for (const e of this.R) if (!e.me) e.sim.hidden = on; }
+  /** 暂停时只更新镜头与画面 */
+  frozen(dt) { const me = this._me; this._camera(dt, null); this.w.update(0, this.cam, me.rider.pos); this._post(dt); }
+
   // ---------- 主循环 ----------
   update(dt, first) {
     const app = this.app, inp = app.input; if (this.paused && !first) return; dt = Math.min(dt, 0.1); this.t += dt; const me = this._me, s = me.sim; const cmd = this.mode === 'demo' ? null : inp.read(); this.cmd = cmd;
     if (this.phase === 'intro') { this.introT -= dt; if (this.introT <= 0 || (cmd && this.introT < 3.6 && (cmd.jump || cmd.use || inp.pressed('Enter')))) { this.phase = 'grid'; this.rig.reset(); this.app.ui?.hud?.show(); } }
     else if (this.phase === 'grid') { const c0 = Math.ceil(this.count); this.count -= dt; const c1 = Math.ceil(this.count); if (c1 !== c0 && c1 > 0 && c1 <= 3) { this.say('count', c1); app.audio?.beep(0); if (c1 === 3) this.app.ui?.hud?.show(); } if (this.count <= 0) { this.phase = 'race'; this.race = 0; this.say('go'); app.audio?.beep(1); if (this.launch) { s.boost = 0.9; this.say('note', '完美起步！'); } } this.launch = cmd && cmd.throttle > 0.5 && this.count < 0.55 && (this.launch || c1 === 1 && !this.preThr); this.preThr = cmd && cmd.throttle > 0.5 && this.count > 0.55; }
     else if (this.phase === 'race' || this.phase === 'done') this.race += dt;
+    if (this.phase === 'wait') { for (const e of this.R) e.rider.update(dt, 1, this.cam); this._camera(dt, null); this.w.update(dt, this.cam, me.rider.pos); this._post(dt); this._netTick(dt); return; }
     const moving = this.phase === 'ride' || this.phase === 'race' || this.phase === 'done'; this.acc += dt; let n = 0; const jump = cmd?.jump; while (this.acc >= DT && n < 14) { this.acc -= DT; n++; this._step(DT, moving, cmd && { ...cmd, jump: jump && n === 1 }); } if (n >= 14) this.acc = 0;
     if (cmd && cmd.use && moving) this.useItem(me); this.pk.update(dt); if (moving) this._rules(dt); this._events(dt);
     // 表现层
@@ -100,8 +108,8 @@ export class Session {
   // ---------- 镜头与后期 ----------
   _ground() { return this._gf || (this._gf = (x, z) => { const h = this.w.terrain.heightAt(x, z); return this.w.hasWater ? Math.max(h, 0.05) : h; }); }
   _camera(dt, cmd) {
-    const me = this._me, inp = this.app.input, g = this._ground(); this.cam.aspect = this.app.aspect; if (this.orbit) { const o = this.orbit; o.yaw -= inp.drag.x * 0.006; o.pitch = clamp(o.pitch + inp.drag.y * 0.005, o.pmin ?? -0.25, 1.35); o.dist = clamp(o.dist * Math.exp(inp.drag.wheel * 0.0011), o.dmin ?? 1.1, o.dmax ?? 14); if (o.spin && !inp.drag.on) o.yaw += dt * o.spin; const p = me.rider.pos; const h = o.h ?? 0.9; this.rig.orbitView(dt, { ...o, tx: p.x + (o.ox || 0), ty: p.y + h, tz: p.z + (o.oz || 0) }, g); return; }
-    if (this.mode === 'demo') { this.rig.cinematic(dt, me.rider, g, this.w.track); return; } if (this.phase === 'intro') { const T = this.w.track, u = 1 - this.introT / (this.mode === 'online' ? 1.2 : 4.2), s = me.rider.pos; const a = me.rider.yaw + 2.6 - u * 1.9, D = lerp(17, 5, smooth(0, 1, u)), h = lerp(7, 1.5, smooth(0, 1, u)); this.rig.orbitView(dt, { yaw: a + Math.PI, pitch: Math.asin(clamp(h / D, 0, 0.9)), dist: D, fov: 46, tx: s.x, ty: s.y + 0.9, tz: s.z }, g); return; }
+    const me = this._me, inp = this.app.input, g = this._ground(); this.cam.aspect = this.app.aspect; if (this.orbit) { const o = this.orbit; o.yaw -= inp.drag.x * 0.006; o.pitch = clamp(o.pitch + inp.drag.y * 0.005, o.pmin ?? -0.25, 1.35); o.dist = clamp(o.dist * Math.exp(inp.drag.wheel * 0.0011), o.dmin ?? 1.1, o.dmax ?? 14); if (o.spin && !inp.drag.on) o.yaw += dt * o.spin; const p = me.rider.pos; const h = o.h ?? 0.9; if (o.rel) { o.ry = o.ry === undefined ? me.rider.yaw : o.ry + wrapAngle(me.rider.yaw - o.ry) * (1 - Math.exp(-3.5 * dt)); } this.rig.orbitView(dt, { ...o, yaw: o.yaw + (o.ry || 0), hard: o.rel, tx: p.x, ty: p.y + h, tz: p.z }, g); return; }
+    if (this.mode === 'demo') { this.rig.cinematic(dt, me.rider, g, this.w.track); return; } if (this.phase === 'intro' || this.phase === 'wait') { const T = this.w.track; void T; const u = this.phase === 'wait' ? 0 : 1 - this.introT / (this.mode === 'online' ? 1.2 : 4.2), s = me.rider.pos; const a = me.rider.yaw + 2.6 - u * 1.9, D = lerp(17, 5, smooth(0, 1, u)), h = lerp(7, 1.5, smooth(0, 1, u)); this.rig.orbitView(dt, { yaw: a + Math.PI, pitch: Math.asin(clamp(h / D, 0, 0.9)), dist: D, fov: 46, tx: s.x, ty: s.y + 0.9, tz: s.z }, g); return; }
     if (inp.drag.on) { this.rig.freeYaw = clamp(this.rig.freeYaw - inp.drag.x * 0.006, -Math.PI, Math.PI); this.rig.freeP = clamp(this.rig.freeP + inp.drag.y * 0.004, -0.5, 1.6); this.idle = 0; } else { this.idle = (this.idle || 0) + dt; if (this.idle > 1.2) { this.rig.freeYaw = damp(this.rig.freeYaw, 0, 3, dt); this.rig.freeP = damp(this.rig.freeP, 0, 3, dt); } }
     if (this.phase === 'done') { const u = (this.doneT = (this.doneT || 0) + dt); const s = me.rider.pos; this.rig.orbitView(dt, { yaw: me.rider.yaw + Math.PI + 0.5 + u * 0.22, pitch: 0.10, dist: 3.6, fov: 42, tx: s.x, ty: s.y + 0.95, tz: s.z }, g); return; } this.rig.update(dt, me.rider, g, { lookBack: cmd?.back });
   }

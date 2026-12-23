@@ -132,8 +132,9 @@ export function profile(keys) {
   };
 }
 
-export const fmtTime = (t) => {
-  if (!isFinite(t) || t == null) return '--:--.--';
-  const m = Math.floor(t / 60), s = t - m * 60;
-  return `${m}:${s < 10 ? '0' : ''}${s.toFixed(2)}`;
+/** 秒 → 1:23.4；d 为小数位数 */
+export const fmtTime = (t, d = 2) => {
+  if (!isFinite(t) || t === null) return '--:--';
+  const k = 10 ** d, n = Math.floor(Math.max(0, t) * k + 1e-6), m = Math.floor(n / (60 * k)), s = (n - m * 60 * k) / k;
+  return `${m}:${s.toFixed(d).padStart(d ? d + 3 : 2, '0')}`;
 };
