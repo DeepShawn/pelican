@@ -26,7 +26,8 @@ export class Audio {
   /** 必须在用户手势里调用 */
   unlock() {
     if (this.ctx) {
-      if (this.ctx.state === 'suspended' && !this.muted) this.ctx.resume();
+      // iPhone 来电打断后状态是 interrupted，也要恢复
+      if (this.ctx.state !== 'running' && !this.muted) this.ctx.resume();
       return;
     }
     const AC = globalThis.AudioContext || globalThis.webkitAudioContext;

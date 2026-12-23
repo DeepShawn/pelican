@@ -128,6 +128,36 @@ async function race() {
   await p.keyboard.press('Escape');
   await p.waitForSelector('text=继续', { timeout: 5000 });
   ok(await p.evaluate(() => __app.session.paused), 'Esc 暂停');
+
+  // 假装插上一个标准手柄：0 是 A，6 是 LT，7 是 RT
+  await p.click('text=继续');
+  await p.keyboard.press('KeyZ');
+  await p.evaluate(() => {
+    const buttons = Array.from({ length: 17 }, () => ({ pressed: false, value: 0 }));
+    window.pad = { connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons };
+    navigator.getGamepads = () => [window.pad];
+  });
+  const btn = (i, v) => p.evaluate(([i, v]) => (window.pad.buttons[i] = { pressed: v > 0.5, value: v }), [i, v]);
+  await btn(6, 1);
+  await run(p, 6);
+  const slow = await S(p, 's.v');
+  await btn(6, 0);
+  await btn(7, 1);
+  await run(p, 4);
+  const fast = await S(p, 's.v');
+  await p.evaluate(() => (window.pad.axes[0] = 0.7));
+  await run(p, 0.5);
+  const lean = await S(p, 's.lean');
+  await p.evaluate(() => (window.pad.axes[0] = 0));
+  await run(p, 0.8);
+  await btn(0, 1);
+  await run(p, 0.15);
+  const air = await S(p, 's.air');
+  ok(
+    slow < 1.5 && fast > 4 && lean > 0.03 && air,
+    '手柄能刹车、踩踏、转向、起跳',
+    `${(slow * 3.6).toFixed(0)} → ${(fast * 3.6).toFixed(0)} km/h，右倾 ${((lean * 180) / Math.PI).toFixed(0)}°`,
+  );
 }
 
 async function editor() {
