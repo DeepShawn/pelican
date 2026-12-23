@@ -3,7 +3,7 @@
 //  - 雾：带高度衰减的大气透视，颜色直接取自天空 LUT，远景能和天空无缝衔接
 import * as THREE from 'three';
 
-const whiteTex = new THREE.DataTexture(new Uint8Array([255, 0, 255, 255]), 1, 1);
+const whiteTex = new THREE.DataTexture(new Uint8Array([255, 0, 255, 0]), 1, 1);
 whiteTex.needsUpdate = true;
 const greyTex = new THREE.DataTexture(new Uint8Array([128, 128, 128, 128]), 1, 1);
 greyTex.needsUpdate = true;
@@ -26,6 +26,8 @@ export const G = {
   uCloudSh: { value: new THREE.Vector4(0, 0.5, 0, 0) },       // 云影强度 / 覆盖 / 偏移 xy
   uWet: { value: 0 },
   uNight: { value: 0 },
+  uHeadP: { value: new THREE.Vector4(0, -99, 0, 0) },       // 玩家车灯：位置 / 强度
+  uHeadD: { value: new THREE.Vector4(0, 0, -1, 0.9) },      // 朝向 / 光锥余弦
 };
 
 THREE.ShaderChunk.fog_pars_vertex = /* glsl */`
@@ -61,6 +63,8 @@ uniform sampler2D uNoiseTex;
 uniform vec4 uCloudSh;
 uniform float uWet;
 uniform float uNight;
+uniform vec4 uHeadP;
+uniform vec4 uHeadD;
 `;
 
 const FOG_GLSL = /* glsl */`
@@ -195,6 +199,15 @@ float gSunVis = 1.0;
   #endif
   directLight.color *= gSunVis;
   RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
+  #ifdef USE_FOG
+    if ( uNight > 0.01 ) { // 夜间：路灯光池（烘焙在远影贴图 A 通道）+ 玩家车灯
+      vec3 sunSave = directLight.color, dirSave = directLight.direction, nwp = cameraPosition + vFogRay;
+      float lp = texture2D( uShadeTex, nwp.xz * uShadeXf.x + uShadeXf.y ).a;
+      if ( lp > 0.004 ) { directLight.color = vec3( 1.0, 0.62, 0.28 ) * lp * lp * 1.5 * uNight; directLight.direction = normalize( ( viewMatrix * vec4( 0.12, 1.0, 0.08, 0.0 ) ).xyz ); RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight ); }
+      if ( uHeadP.w > 0.0 ) { vec3 hl = uHeadP.xyz - nwp; float hd = length( hl ); hl /= max( hd, 1e-3 ); float cone = smoothstep( uHeadD.w, uHeadD.w + 0.09, dot( -hl, uHeadD.xyz ) ); cone *= cone; if ( cone > 0.0 && hd > 0.15 ) { directLight.color = vec3( 1.0, 0.94, 0.84 ) * uHeadP.w * cone / ( 1.0 + 0.045 * hd * hd ); directLight.direction = normalize( ( viewMatrix * vec4( hl, 0.0 ) ).xyz ); RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight ); } }
+      directLight.color = sunSave; directLight.direction = dirSave;
+    }
+  #endif
 #endif
 
 ` + src.slice(b);

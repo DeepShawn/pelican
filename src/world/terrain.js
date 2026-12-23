@@ -67,6 +67,11 @@ export class Terrain {
   /** 在控制图 G 通道累加树冠覆盖 */
   splatCanopy(x, z, r, k) { const c = this.ctl, i0 = Math.max(0, Math.floor((x - r + HALF) / CELL)), i1 = Math.min(N - 1, Math.ceil((x + r + HALF) / CELL)), j0 = Math.max(0, Math.floor((z - r + HALF) / CELL)), j1 = Math.min(N - 1, Math.ceil((z + r + HALF) / CELL)); for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const d = hypot2(-HALF + i * CELL - x, -HALF + j * CELL - z) / r; if (d < 1) { const q = (j * N + i) * 4 + 1; c[q] = Math.min(255, c[q] + 255 * k * (1 - d * d)); } } }
 
+  /** 路灯光池：写入控制图 B 通道，夜间由共享光照读取 */
+  splatLight(x, z, r, k) { const c = this.ctl, i0 = Math.max(0, Math.floor((x - r + HALF) / CELL)), i1 = Math.min(N - 1, Math.ceil((x + r + HALF) / CELL)), j0 = Math.max(0, Math.floor((z - r + HALF) / CELL)), j1 = Math.min(N - 1, Math.ceil((z + r + HALF) / CELL)); for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const d = Math.hypot(-HALF + i * CELL - x, -HALF + j * CELL - z) / r; if (d < 1) { const q = (j * N + i) * 4 + 2; c[q] = Math.min(255, c[q] + 255 * k * (1 - d) * (1 - d) / (1 + 5 * d * d)); } } }
+  /** 整平房基：半径 r 内取高度 y，向外过渡；不动路基 */
+  flatten(x, z, r, y, keep) { const R = r * 1.9, H = this.H, i0 = Math.max(0, Math.floor((x - R + HALF) / CELL)), i1 = Math.min(N - 1, Math.ceil((x + R + HALF) / CELL)), j0 = Math.max(0, Math.floor((z - R + HALF) / CELL)), j1 = Math.min(N - 1, Math.ceil((z + R + HALF) / CELL)); for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const k = j * N + i, d = Math.hypot(-HALF + i * CELL - x, -HALF + j * CELL - z); if (d > R) continue; const w = (1 - smooth(r, R, d)) * smooth(keep, keep + 5, this.roadD[k]); H[k] = lerp(H[k], y, w); } }
+
   // ---------- GPU ----------
   initGPU(app, tex) {
     const r = app.renderer, q = app.q; this.app = app; const fl = (d, n) => { const t = new THREE.DataTexture(d, n, n, THREE.RedFormat, THREE.FloatType); t.needsUpdate = true; return t; };
@@ -85,7 +90,7 @@ export class Terrain {
         vis = smoothstep( 0.0, 1.0, clamp( vis, 0.0, 1.0 ) );
         float ao = 0.0; for ( int k = 0; k < 8; k ++ ) { float a = float( k ) * 0.7853982 + 0.3; vec2 d = vec2( cos( a ), sin( a ) ); float m = 0.0, r = 5.0; for ( int j = 0; j < 5; j ++ ) { m = max( m, ( ht( w + d * r ) - h0 ) / r ); r *= 2.1; } ao += 1.0 - m / sqrt( 1.0 + m * m ); } ao = ao / 8.0;
         float off = min( uTree * 0.55 / max( tl, 0.12 ), 40.0 ); float c = texture2D( tC, vUv + sd * off / ${HALF * 2}.0 ).g; float cc = texture2D( tC, vUv ).g;
-        gl_FragColor = vec4( vis, clamp( c * 1.15, 0.0, 1.0 ), ao * ( 1.0 - 0.42 * cc ), 1.0 ); }`, { tH: { value: this.hTex }, tF: { value: this.fTex }, tC: { value: this.ctlTex }, uS: { value: new THREE.Vector3() }, uTree: { value: 9 } });
+        gl_FragColor = vec4( vis, clamp( c * 1.15, 0.0, 1.0 ), ao * ( 1.0 - 0.42 * cc ), texture2D( tC, vUv ).b ); }`, { tH: { value: this.hTex }, tF: { value: this.fTex }, tC: { value: this.ctlTex }, uS: { value: new THREE.Vector3() }, uTree: { value: 9 } });
     this._mesh(app, tex, q);
   }
   /** 太阳移动或树木种好后更新远影 */

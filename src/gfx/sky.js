@@ -293,14 +293,14 @@ void main() {
 
 // 时段预设：太阳高度角 / 方位角 / 曝光 / 浑浊度
 export const TOD = {
-  dawn: { name: '清晨', el: 9, az: 62, exp: 1.12, mie: 1.8 },
+  dawn: { name: '清晨', el: 12, az: 62, exp: 1.50, mie: 1.7 },
   noon: { name: '正午', el: 47, az: 140, exp: 0.98, mie: 0.9 },
-  dusk: { name: '黄昏', el: 7.5, az: 236, exp: 1.18, mie: 1.7 },
-  night: { name: '月夜', el: 34, az: 205, exp: 1.0, mie: 0.8, night: 1 },
+  dusk: { name: '黄昏', el: 9.5, az: 236, exp: 1.85, mie: 1.6 },
+  night: { name: '月夜', el: 34, az: 205, exp: 1.12, mie: 0.8, night: 1 },
 };
 export const WEATHER = {
   clear: { name: '晴朗', cov: 0.40, over: 0, sun: 1, fog: 1, cirrus: 0.55, wind: 0.9, shadow: 0.55 },
-  cloudy: { name: '多云', cov: 0.60, over: 0.18, sun: 0.92, fog: 1.35, cirrus: 0.4, wind: 1.3, shadow: 0.75 },
+  cloudy: { name: '多云', cov: 0.53, over: 0.16, sun: 0.92, fog: 1.35, cirrus: 0.4, wind: 1.3, shadow: 0.75 },
   mist: { name: '薄雾', cov: 0.46, over: 0.25, sun: 0.72, fog: 6.5, cirrus: 0.3, wind: 0.45, shadow: 0.3 },
   rain: { name: '细雨', cov: 0.92, over: 0.88, sun: 0.16, fog: 3.6, cirrus: 0, wind: 1.7, shadow: 0, wet: 1 },
 };
