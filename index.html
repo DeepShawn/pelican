@@ -43960,6 +43960,45 @@ void main() {
     }
     return { pts: s.map((q) => [Math.round(q[0] * 2) / 2, Math.round(q[1] * 2) / 2]), closed };
   }
+  function pickStart(dense) {
+    const q = resample(dense, 8, true), P2 = q.pts, n = P2.length;
+    if (n < 24) return dense;
+    const gap = Math.ceil(64 / q.ds), bad = new Float32Array(n);
+    for (let i2 = 0; i2 < n; i2++) {
+      let d = 1e9;
+      for (let j = 0; j < n; j++) {
+        const g = Math.abs(i2 - j);
+        if (Math.min(g, n - g) < gap) continue;
+        const e = hypot2(P2[i2][0] - P2[j][0], P2[i2][1] - P2[j][1]);
+        if (e < d) d = e;
+      }
+      const a = P2[mod(i2 - 1, n)], b = P2[i2], c = P2[mod(i2 + 1, n)], turn = Math.abs(wrapAngle(Math.atan2(c[1] - b[1], c[0] - b[0]) - Math.atan2(b[1] - a[1], b[0] - a[0]))) / q.ds;
+      bad[i2] = 3 * clamp2(1 - (d - 8) / 22, 0, 1) + Math.min(2, turn * 30);
+    }
+    const cost = (i2) => {
+      let m = 0;
+      for (let k = -4; k <= 3; k++) m = Math.max(m, bad[mod(i2 + k, n)]);
+      return m;
+    };
+    if (cost(0) < 0.9) return dense;
+    let best = 0, bc = 1e9;
+    for (let k = 0; k < n; k++) {
+      const c = cost(k) + Math.min(k, n - k) * q.ds * 4e-3;
+      if (c < bc) {
+        bc = c;
+        best = k;
+      }
+    }
+    if (!best) return dense;
+    let l = 0, i = 0;
+    const goal = best * q.ds, D = dense.length;
+    while (i < D - 1 && l < goal) {
+      const a = dense[i], b = dense[i + 1];
+      l += hypot2(b[0] - a[0], b[1] - a[1]);
+      i++;
+    }
+    return [...dense.slice(i), ...dense.slice(0, i)];
+  }
   function centerline(ctrl, closed, ds = 2) {
     const n = ctrl.length;
     const dense = [], tmp3 = [0, 0];
@@ -43978,7 +44017,7 @@ void main() {
       }
       if (!closed) dense.push(ctrl[n - 1]);
     }
-    let r2 = resample(dense, ds, closed), p = r2.pts;
+    let r2 = resample(closed && n > 2 ? pickStart(dense) : dense, ds, closed), p = r2.pts;
     const N2 = p.length;
     const idx = (i) => closed ? mod(i, N2) : clamp2(i, 0, N2 - 1);
     const K2 = 3;
@@ -49515,7 +49554,7 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
       this.t += dt;
       const cp = Math.cos(o.pitch);
       let x = o.tx + Math.sin(o.yaw) * cp * o.dist, z = o.tz + Math.cos(o.yaw) * cp * o.dist, y = o.ty + Math.sin(o.pitch) * o.dist, fv = o.fov || 34;
-      if (o.track && y < o.ty + 2.4) {
+      if (o.track && (y < o.ty + 2.4 || o.keep === 1)) {
         _d2.set(x, y, z);
         this.corridor(o.track, _d2, o.ty - 0.9, o.keep ?? 1);
         x = _d2.x;
@@ -49527,6 +49566,7 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
       const f = this.init || o.hard ? 1 : 1 - Math.exp(-12 * dt);
       _d2.set(x, y, z);
       _l.set(o.tx, o.ty, o.tz);
+      this._ride(_l);
       this.pos.lerp(_d2, f);
       this.look.lerp(_l, f);
       const p = this.pos.clone(), l = this.look.clone();
@@ -49537,6 +49577,20 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
       this.pos.copy(p);
       this.look.copy(l);
       this.init = false;
+    }
+    /** 跟着主体一起平移，平滑只作用在相对位置上：车再快，主体也不会跑出画面 */
+    _ride(t, still = false) {
+      const q = this._rp || (this._rp = t.clone()), dx = t.x - q.x, dy = t.y - q.y, dz = t.z - q.z;
+      q.copy(t);
+      if (this.init || dx * dx + dy * dy + dz * dz > 9) return;
+      if (!still) {
+        this.pos.x += dx;
+        this.pos.y += dy;
+        this.pos.z += dz;
+      }
+      this.look.x += dx;
+      this.look.y += dy;
+      this.look.z += dz;
     }
     /** 原地转动镜头，让主体落在画面横向 bias 处（-1 左缘，1 右缘） */
     _turn(bias, f) {
@@ -49586,10 +49640,12 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
         h2 = C.h;
       } else if (C.i === 2) {
         ds = lerp2(-0.7, 0.8, e);
-        lat = me.lat + (bias > 0 ? 1 : C.sd) * 2.9;
+        lat = me.lat + C.sd * 3.1;
         h2 = 0.5;
-        size = 2.5;
-        ly = 0.86;
+        size = 2.7;
+        ly = 0.9;
+        const dl = clamp2(lat, -lim, lim) - me.lat;
+        ds += Math.sqrt(Math.max(0, 9 - dl * dl));
       } else if (C.i === 3) {
         ds = lerp2(-5.4, -4.4, e);
         lat = me.lat + C.sd * 1.1;
@@ -49612,6 +49668,7 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
       T2.pos(fix ? C.s : S3(ds), fix ? C.lat : clamp2(lat, -lim, lim), o);
       _d2.set(o.px, Math.max(o.py, ground(o.px, o.pz)) + h2, o.pz);
       _l.set(P2.x, P2.y + ly, P2.z);
+      this._ride(P2, fix);
       if (this.init) {
         this.pos.copy(_d2);
         this.look.copy(_l);
@@ -50655,6 +50712,28 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
       if (this.mode === "free") this._me.auto = new Brain(this._me.sim, { level: LEVELS[1], seed: 9, relax: 1 });
     }
     /** 车库换装：重建自己的骑手模型 */
+    /** 开场环绕从哪一侧起步：挑视线上没有电线杆和树干的那一侧 */
+    _introSide() {
+      const r2 = this._me.rider, P2 = r2.pos;
+      let best = 1, bn = 1e9;
+      for (const sd of [1, -1]) {
+        let n = 0;
+        for (let u = 0; u < 0.65; u += 0.08) {
+          const a = r2.yaw + sd * (2.6 - u * 1.9) + Math.PI, D = lerp2(17, 5, smooth(0, 1, u)), cx = P2.x + Math.sin(a) * D, cz = P2.z + Math.cos(a) * D;
+          for (let f = 0; f < 0.8; f += 0.08) {
+            const x = lerp2(cx, P2.x, f), z = lerp2(cz, P2.z, f);
+            if (this.w.hit(x, z, 1.1, P2.y + 1.5)) n += 1 - f;
+            else if (f < 0.45 && this.w.veg.hit(x, z, 4.6)) n += 0.7;
+          }
+        }
+        if (n < bn) {
+          bn = n;
+          best = sd;
+        }
+      }
+      this.ikeep = bn > 1.5 ? 1 : 0;
+      return best;
+    }
     restyle(cfg) {
       const e = this._me, r2 = e.rider;
       e.cfg = { ...e.cfg, ...cfg };
@@ -51297,8 +51376,8 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
         const T2 = this.w.track;
         void T2;
         const u = this.phase === "wait" ? 0 : 1 - this.introT / (this.mode === "online" ? 1.2 : 4.2), s = me.rider.pos;
-        const a = me.rider.yaw + 2.6 - u * 1.9, D = lerp2(17, 5, smooth(0, 1, u)), h2 = lerp2(7, 1.5, smooth(0, 1, u));
-        this.rig.orbitView(dt, { yaw: a + Math.PI, pitch: Math.asin(clamp2(h2 / D, 0, 0.9)), dist: D, fov: 46, tx: s.x, ty: s.y + 0.9, tz: s.z, track: this.w.track, keep: smooth(0.45, 0.9, u) }, g);
+        const a = me.rider.yaw + (this.isd ??= this._introSide()) * (2.6 - u * 1.9), D = lerp2(17, 5, smooth(0, 1, u)), h2 = lerp2(7, 1.5, smooth(0, 1, u));
+        this.rig.orbitView(dt, { yaw: a + Math.PI, pitch: Math.asin(clamp2(h2 / D, 0, 0.9)), dist: D, fov: 46, tx: s.x, ty: s.y + 0.9, tz: s.z, track: this.w.track, keep: Math.max(this.ikeep, smooth(0.45, 0.9, u)) }, g);
         return;
       }
       if (inp.drag.on) {
@@ -52825,7 +52904,7 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
         const d = e.rider.dist, v = this.v.copy(e.rider.pos);
         v.y += 2.05;
         v.project(cam2);
-        const ok2 = !this.hideLab && S3.mode !== "trial" && !e.sim.hidden && d < 60 && d > 1.5 && v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05;
+        const ok2 = !this.hideLab && S3.mode !== "trial" && S3.phase !== "grid" && !e.sim.hidden && d < 60 && d > 1.5 && v.z < 1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05;
         if (L.on !== ok2) {
           L.on = ok2;
           L.el.hidden = !ok2;

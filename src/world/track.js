@@ -84,6 +84,30 @@ export function strokeToPoints(raw, closeDist = 60) {
   return { pts: s.map((q) => [Math.round(q[0] * 2) / 2, Math.round(q[1] * 2) / 2]), closed };
 }
 
+/**
+ * 闭环路线的起点。默认就在玩家落笔处；如果那里是交叉口、桥下、并行路段旁或急弯，
+ * 就沿路挪到最近的合适位置，好让起点拱门、发车格和观众区放得下。
+ * 只依赖控制点，所以地图、编辑器、联机各端算出来的都一样。
+ */
+function pickStart(dense) {
+  const q = resample(dense, 8, true), P = q.pts, n = P.length; if (n < 24) return dense;
+  const gap = Math.ceil(64 / q.ds), bad = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    let d = 1e9;
+    for (let j = 0; j < n; j++) { const g = Math.abs(i - j); if (Math.min(g, n - g) < gap) continue; const e = hypot2(P[i][0] - P[j][0], P[i][1] - P[j][1]); if (e < d) d = e; }
+    const a = P[mod(i - 1, n)], b = P[i], c = P[mod(i + 1, n)], turn = Math.abs(wrapAngle(Math.atan2(c[1] - b[1], c[0] - b[0]) - Math.atan2(b[1] - a[1], b[0] - a[0]))) / q.ds;
+    bad[i] = 3 * clamp(1 - (d - 8) / 22, 0, 1) + Math.min(2, turn * 30);
+  }
+  const cost = (i) => { let m = 0; for (let k = -4; k <= 3; k++) m = Math.max(m, bad[mod(i + k, n)]); return m; };
+  if (cost(0) < 0.9) return dense;
+  let best = 0, bc = 1e9;
+  for (let k = 0; k < n; k++) { const c = cost(k) + Math.min(k, n - k) * q.ds * 0.004; if (c < bc) { bc = c; best = k; } }
+  if (!best) return dense;
+  let l = 0, i = 0; const goal = best * q.ds, D = dense.length;
+  while (i < D - 1 && l < goal) { const a = dense[i], b = dense[i + 1]; l += hypot2(b[0] - a[0], b[1] - a[1]); i++; }
+  return [...dense.slice(i), ...dense.slice(0, i)];
+}
+
 /** 控制点 → 平滑等距中心线（2D） */
 export function centerline(ctrl, closed, ds = 2) {
   const n = ctrl.length; const dense = [], tmp = [0, 0];
@@ -94,7 +118,7 @@ export function centerline(ctrl, closed, ds = 2) {
     for (let i = 0; i < segs; i++) { const a = at(i - 1), b = at(i), c = at(i + 1), d = at(i + 2); const k = clamp(Math.ceil(hypot2(c[0] - b[0], c[1] - b[1]) / 3), 3, 40); for (let j = 0; j < k; j++) { catmull(a, b, c, d, j / k, tmp); if (isFinite(tmp[0]) && isFinite(tmp[1])) dense.push([tmp[0], tmp[1]]); } }
     if (!closed) dense.push(ctrl[n - 1]);
   }
-  let r = resample(dense, ds, closed), p = r.pts; const N = p.length;
+  let r = resample(closed && n > 2 ? pickStart(dense) : dense, ds, closed), p = r.pts; const N = p.length;
   const idx = (i) => closed ? mod(i, N) : clamp(i, 0, N - 1);
   // 平滑 + 最小半径约束
   const K = 3; const q = p.map((v) => v.slice());
