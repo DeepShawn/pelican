@@ -100,6 +100,20 @@ void main() {
   s += 4.0 * texture2D( tSrc, vUv ).rgb; s /= 16.0;
   gl_FragColor = vec4( mix( texture2D( tBase, vUv ).rgb, s, uMix ), 1.0 );
 }`;
+// 人眼适应：取最小一级泛光图估算画面平均亮度（对数域），与上一帧平滑过渡，输出曝光补偿（档）
+const ADAPT_FS = /* glsl */`
+varying vec2 vUv; uniform sampler2D tSrc, tPrev; uniform float uK, uKey, uExpo;
+void main() {
+  float s = 0.0, w = 0.0;
+  for ( int y = 0; y < 6; y ++ ) for ( int x = 0; x < 8; x ++ ) {
+    vec2 u = ( vec2( float( x ), float( y ) ) + 0.5 ) / vec2( 8.0, 6.0 );
+    float k = mix( 1.0, 0.3, smoothstep( 0.55, 0.85, u.y ) ); // 天空少算一些
+    float l = dot( texture2D( tSrc, u ).rgb, vec3( 0.2126, 0.7152, 0.0722 ) ) * uExpo;
+    s += log2( clamp( l, 0.002, 8.0 ) ) * k; w += k;
+  }
+  float m = s / w, t = clamp( ( uKey - m ) * 0.55, -0.5, 0.9 );
+  gl_FragColor = vec4( mix( texture2D( tPrev, vec2( 0.5 ) ).r, t, uK ), m, 0.0, 1.0 );
+}`;
 const RAYMASK_FS = /* glsl */`
 varying vec2 vUv; uniform sampler2D tSrc, tDepth; uniform vec2 uSun; uniform float uAspect;
 void main() {
@@ -138,7 +152,7 @@ void main() {
 
 const COMP_FS = /* glsl */`
 varying vec2 vUv;
-uniform sampler2D tSrc, tAO, tBloom, tRays, tDrops;
+uniform sampler2D tSrc, tAO, tBloom, tRays, tDrops, tAdapt;
 uniform vec2 uTexel, uOutTexel; uniform float uExp, uAO, uBloom, uRays, uVig, uGrain, uT, uSpeed, uSharp, uSat, uCon, uFade, uWarm, uWetLens, uFlash;
 uniform vec2 uFoe; uniform vec3 uGain, uLift; uniform vec3 uFadeCol;
 ${DEPTH_GLSL}
@@ -183,7 +197,7 @@ void main() {
   c = mix( c, texture2D( tBloom, uv ).rgb, uBloom );
   c += texture2D( tRays, uv ).rgb * uRays;
   vec2 q = vUv - 0.5; float vg = 1.0 - uVig * smoothstep( 0.15, 0.95, dot( q, q ) * 2.0 );
-  c *= uExp * vg;
+  c *= uExp * exp2( texture2D( tAdapt, vec2( 0.5 ) ).r ) * vg;
   c *= vec3( 1.0 + 0.09 * uWarm, 1.0, 1.0 - 0.10 * uWarm );
   vec3 o = agx( c );
   float l = dot( o, vec3( 0.2126, 0.7152, 0.0722 ) );
@@ -220,11 +234,12 @@ export class Post {
       aob: fsMaterial(AOBLUR_FS, { tDepth: { value: null }, uProj: { value: new THREE.Vector4() }, tAO: { value: null }, uTexel: { value: new THREE.Vector2() } }),
       down: fsMaterial(DOWN_FS, { tSrc: { value: null }, uTexel: { value: new THREE.Vector2() }, uFirst: { value: 0 } }),
       up: fsMaterial(UP_FS, { tSrc: { value: null }, tBase: { value: null }, uTexel: { value: new THREE.Vector2() }, uMix: { value: 0.6 } }),
+      adapt: fsMaterial(ADAPT_FS, { tSrc: { value: null }, tPrev: { value: null }, uK: { value: 1 }, uKey: { value: -2.4 }, uExpo: { value: 1 } }),
       mask: fsMaterial(RAYMASK_FS, { tSrc: { value: null }, tDepth: { value: null }, uSun: { value: new THREE.Vector2() }, uAspect: { value: 1.6 } }),
       rays: fsMaterial(RAYBLUR_FS, { tSrc: { value: null }, uSun: { value: new THREE.Vector2() }, uLen: { value: 0.35 } }),
       dof: fsMaterial(DOF_FS, { tSrc: { value: null }, tDepth: { value: null }, uProj: { value: new THREE.Vector4() }, uTexel: { value: new THREE.Vector2() }, uDof: { value: new THREE.Vector3(6, 0, 12) } }),
       comp: fsMaterial(COMP_FS, {
-        tSrc: { value: null }, tAO: { value: null }, tBloom: { value: null }, tRays: { value: null }, tDepth: { value: null }, tDrops: { value: null }, uProj: { value: new THREE.Vector4() },
+        tSrc: { value: null }, tAO: { value: null }, tBloom: { value: null }, tRays: { value: null }, tDepth: { value: null }, tDrops: { value: null }, tAdapt: { value: null }, uProj: { value: new THREE.Vector4() },
         uTexel: { value: new THREE.Vector2() }, uOutTexel: { value: new THREE.Vector2() }, uExp: { value: 1 }, uAO: { value: 0.9 }, uBloom: { value: 0.05 }, uRays: { value: 0 }, uVig: { value: 0.42 }, uGrain: { value: 0.022 }, uT: { value: 0 }, uSpeed: { value: 0 },
         uSharp: { value: 0.12 }, uSat: { value: 1.18 }, uCon: { value: 1.12 }, uFade: { value: 0 }, uFadeCol: { value: new THREE.Vector3(0.02, 0.05, 0.08) }, uWarm: { value: 0 }, uWetLens: { value: 0 }, uFlash: { value: 0 }, uFoe: { value: new THREE.Vector2(0.5, 0.5) }, uGain: { value: new THREE.Vector3(1.04, 1.04, 1.04) }, uLift: { value: new THREE.Vector3(0, 0, 0) },
       }, { defines: { ...(q.ao ? { USE_AO: 1 } : {}), USE_SHARP: 1 } }),
@@ -235,6 +250,8 @@ export class Post {
     this.u = this.mats.comp.uniforms; this.u.tDrops.value = black; this.u.tRays.value = black;
     this.dof = { on: false, focus: 6, aperture: 0.5, max: 14 };
     this.w = this.h = 0;
+    /** 目标亮度（log2）；夜里另设。snap：换场景时立即到位 */
+    this.key = -2.4; this.snap = true; this.ad = [this._rt(1, 1), this._rt(1, 1)];
   }
 
   _rt(w, h, o = {}) {
@@ -276,6 +293,9 @@ export class Post {
     const u = m.up.uniforms; let up = this.mips[this.mips.length - 1];
     for (let i = this.mips.length - 2; i >= 0; i--) { u.tSrc.value = up.texture; u.tBase.value = this.mips[i].texture; u.uTexel.value.set(1 / up.width, 1 / up.height); u.uMix.value = 0.62; fsRender(r, m.up, this.ups[i]); up = this.ups[i]; }
     this.u.tBloom.value = up.texture;
+    // 人眼适应
+    const e = m.adapt.uniforms, [A, B] = this.ad; e.tSrc.value = this.mips[this.mips.length - 1].texture; e.tPrev.value = A.texture; e.uK.value = this.snap ? 1 : 1 - Math.exp(-1.6 * dt); e.uKey.value = this.key; e.uExpo.value = this.u.uExp.value;
+    fsRender(r, m.adapt, B); this.ad.reverse(); this.snap = false; this.u.tAdapt.value = B.texture;
     // 体积光
     if (q.rays && sunScreen && sunScreen.k > 0.01) {
       const a = m.mask.uniforms; a.tSrc.value = this.main.texture; a.tDepth.value = depth; a.uSun.value.set(sunScreen.x, sunScreen.y); a.uAspect.value = this.w / this.h; fsRender(r, m.mask, this.ray1);

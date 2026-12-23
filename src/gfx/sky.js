@@ -301,8 +301,8 @@ export const TOD = {
 export const WEATHER = {
   clear: { name: '晴朗', cov: 0.40, over: 0, sun: 1, fog: 1, cirrus: 0.55, wind: 0.9, shadow: 0.55 },
   cloudy: { name: '多云', cov: 0.53, over: 0.16, sun: 0.92, fog: 1.35, cirrus: 0.4, wind: 1.3, shadow: 0.75 },
-  mist: { name: '薄雾', cov: 0.46, over: 0.25, sun: 0.72, fog: 6.5, cirrus: 0.3, wind: 0.45, shadow: 0.3 },
-  rain: { name: '细雨', cov: 0.92, over: 0.88, sun: 0.16, fog: 3.6, cirrus: 0, wind: 1.7, shadow: 0, wet: 1 },
+  mist: { name: '薄雾', cov: 0.46, over: 0.25, sun: 0.72, fog: 21, fogH: 0.011, glow: 0.9, cirrus: 0.3, wind: 0.45, shadow: 0.3 },
+  rain: { name: '细雨', cov: 0.92, over: 0.88, sun: 0.16, fog: 6, cirrus: 0, wind: 1.7, shadow: 0, wet: 1 },
 };
 
 export class Sky {

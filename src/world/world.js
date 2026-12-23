@@ -31,9 +31,9 @@ export class World {
 
   _light() {
     const { app, biome: b } = this, sky = app.sky, tod = TOD[this.tod] || TOD.noon, wt = WEATHER[this.weather] || WEATHER.clear; sky.set(tod, wt, b.ground, this.def.seed & 1023); const s = app.scene; s.environment = sky.envRT.texture; this.night = tod.night || 0;
-    G.uFogA.value.set(0.00022 * b.fog * wt.fog, 0.0045, 0, 1); G.uFogB.value.set(1, 1, 1, 0.5); G.uCloudSh.value.set((wt.shadow ?? 0.5), 0.55, 0, 0); G.uWet.value = this.wet; G.uNight.value = this.night; const a = 0.9 + (this.def.seed % 7) * 0.4; G.uWind.value.set(Math.cos(a), Math.sin(a), wt.wind ?? 0.8, 0); this.windV = (wt.wind ?? 0.8) * 2.2;
+    G.uFogA.value.set(0.00022 * b.fog * wt.fog, wt.fogH ?? 0.0045, 0, 1); G.uFogB.value.set(1, 1, 1, wt.glow ?? 0.5); G.uCloudSh.value.set((wt.shadow ?? 0.5), 0.55, 0, 0); G.uWet.value = this.wet; G.uNight.value = this.night; const a = 0.9 + (this.def.seed % 7) * 0.4; G.uWind.value.set(Math.cos(a), Math.sin(a), wt.wind ?? 0.8, 0); this.windV = (wt.wind ?? 0.8) * 2.2;
     if (!app.suns) { const q = app.q; const mk = (R, size, far) => { const l = new THREE.DirectionalLight(0xffffff, 1); l.castShadow = true; l.shadow.mapSize.set(size, size); Object.assign(l.shadow.camera, { left: -R, right: R, top: R, bottom: -R, near: 1, far }); l.shadow.bias = R < 30 ? -0.0004 : -0.0007; l.shadow.normalBias = R < 30 ? 0.012 : 0.06; l.userData.R = R; s.add(l, l.target); return l; }; app.suns = [mk(q.shadowNear, q.shadow0, 260)]; if (q.shadow1) app.suns.push(mk(q.shadowFar, q.shadow1, 520)); }
-    app.suns.forEach((l) => { l.color.copy(sky.sunColor); }); this.expo = sky.exposure * 0.32; const m = sky.exposure; this.amb.set(0.40, 0.55, 0.70).multiplyScalar(this.night ? 0.04 : this.tod === 'noon' ? 1 : 0.55);
+    app.suns.forEach((l) => { l.color.copy(sky.sunColor); }); this.expo = sky.exposure * 0.32; if (app.post) { app.post.key = this.night ? -4.3 : -2.4; app.post.snap = true; } const m = sky.exposure; this.amb.set(0.40, 0.55, 0.70).multiplyScalar(this.night ? 0.04 : this.tod === 'noon' ? 1 : 0.55);
   }
   /** 休闲模式里切换时段与天气 */
   setAtmosphere(tod, weather) { this.tod = tod; this.weather = weather; this.wet = weather === 'rain' ? 1 : 0; this._light(); this.terrain.updateShade(); if (this.water) this.water.uni.uAmb.value.copy(this.amb); this.props.atmosphere?.(); }

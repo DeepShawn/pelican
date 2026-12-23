@@ -1677,7 +1677,7 @@ kbd {
   position: absolute;
   left: 50%;
   bottom: calc(12px + var(--b));
-  width: min(46vw, 640px);
+  width: min(46vw, 640px, max(150px, 100vw - 560px));
   height: 74px;
   transform: translateX(-50%);
 }
@@ -2016,7 +2016,7 @@ kbd {
   margin: 8px auto 4px;
 }
 .is-touch .elev {
-  width: min(34vw, 420px);
+  width: min(30vw, 420px);
   height: 52px;
 }
 .is-touch .item {
@@ -2033,7 +2033,7 @@ kbd {
     grid-template-columns: minmax(0, 1fr) 360px;
   }
 }
-@media (max-width: 860px) {
+@media (max-width: 860px) and (orientation: portrait), (max-width: 600px) {
   .sheet,
   .setup,
   .alb {
@@ -2080,35 +2080,68 @@ kbd {
     grid-template-columns: 1fr 1fr;
     overflow: auto;
   }
-  .help .keys {
-    grid-template-columns: 1fr;
-  }
+  .help .keys,
   .join {
     grid-template-columns: 1fr;
   }
   .hd h2 {
     font-size: 28px;
   }
-  .home {
-    background:
-      linear-gradient(
-        180deg,
-        rgba(16, 36, 44, .55),
-        rgba(16, 36, 44, .35) 60%,
-        rgba(16, 36, 44, .5));
-  }
   .body,
   .lob {
     padding-left: 16px;
     padding-right: 16px;
+  }
+  .settings .row {
+    flex-wrap: wrap;
   }
   .ehint {
     max-width: calc(100% - 28px);
     bottom: calc(40px + var(--b));
     font-size: 13px;
   }
-  .tower {
+  .home {
+    background:
+      linear-gradient(
+        180deg,
+        rgba(16, 36, 44, .66),
+        rgba(16, 36, 44, .04) 36%,
+        rgba(16, 36, 44, .04) 52%,
+        rgba(16, 36, 44, .84) 80%);
+  }
+  .brand {
+    left: calc(20px + var(--l));
+    top: calc(66px + var(--t));
+  }
+  .brand h1 {
+    font-size: clamp(76px, 25vw, 150px);
+  }
+  .menu {
+    left: 6px;
+    right: 6px;
+    width: auto;
+    top: auto;
+    bottom: calc(clamp(56px, 13vh, 120px) + 10px + var(--b));
+    grid-template-columns: 1fr 1fr;
+  }
+  .mi {
+    padding: 9px 14px;
+  }
+  .mi b {
+    font-size: 27px;
+  }
+  .mi > span:last-child {
     display: none;
+  }
+  .tower,
+  .stage .sl {
+    display: none;
+  }
+  .hud .tl {
+    left: calc(16px + var(--l));
+  }
+  .hud .tr {
+    right: calc(14px + var(--r));
   }
   .pos b {
     font-size: 72px;
@@ -2116,17 +2149,129 @@ kbd {
   .pos {
     font-size: 28px;
   }
-  .hud .tl {
-    left: calc(16px + var(--l));
+  .lapbox {
+    margin-top: 4px;
+  }
+  .lapbox span,
+  .hud[data-mode=free] .lapbox time {
+    font-size: 18px;
+  }
+  .lapbox time {
+    font-size: 27px;
+  }
+  .hud[data-mode=free] .lap {
+    font-size: 27px;
+  }
+  .mini {
+    width: 104px;
+    height: 104px;
+  }
+  .spd b {
+    font-size: 78px;
+  }
+  .sta {
+    width: 170px;
   }
   .elev {
-    width: 48vw;
+    left: calc(16px + var(--l));
+    top: calc(134px + var(--t));
+    bottom: auto;
+    width: calc(100vw - 190px);
+    max-width: 420px;
+    height: 38px;
+    transform: none;
   }
-  .stage .sl {
-    display: none;
+  .hud[data-mode=race] .elev,
+  .hud[data-mode=online] .elev,
+  .hud[data-mode=trial] .elev {
+    top: calc(176px + var(--t));
+    width: calc(100vw - 32px);
+  }
+  .is-touch .spd b {
+    font-size: 50px;
+  }
+  .is-touch .spd span {
+    font-size: 14px;
+  }
+  .is-touch .sta {
+    width: 104px;
+  }
+  .is-touch .gr {
+    font-size: 13px;
+  }
+  .is-touch .elev {
+    width: calc(100vw - 190px);
+    height: 38px;
+  }
+  .is-touch .hud[data-mode=race] .elev,
+  .is-touch .hud[data-mode=online] .elev,
+  .is-touch .hud[data-mode=trial] .elev {
+    width: calc(100vw - 32px);
+  }
+  .is-touch .feed {
+    bottom: calc(216px + var(--b));
+  }
+  .codebox .acts {
+    margin-left: 0;
+  }
+  .bio button {
+    font-size: 12px;
+  }
+  .etop {
+    gap: 6px;
+  }
+  .etop .icb {
+    width: 40px;
+    height: 40px;
   }
 }
-@media (max-height: 520px) {
+@media (max-height: 520px) and (min-width: 601px) {
+  .hd {
+    padding: 6px 14px 4px 10px;
+  }
+  .hd h2 {
+    font-size: 26px;
+  }
+  .setup,
+  .alb {
+    width: 100%;
+  }
+  .two {
+    grid-template-columns: minmax(0, 1fr) minmax(300px, 42%);
+  }
+  .routes {
+    padding-left: 16px;
+  }
+  .cards {
+    grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+    gap: 11px;
+  }
+  .detail .acts {
+    flex-wrap: nowrap;
+    gap: 8px;
+    padding-top: 10px;
+  }
+  .detail .btn.big {
+    flex: 2 1 0;
+    order: 3;
+    min-height: 48px;
+    font-size: 24px;
+  }
+  .detail .btn.ghost {
+    flex: 1 1 0;
+    padding: 0 4px;
+    font-size: 14px;
+  }
+  .garage {
+    width: 52%;
+  }
+  .settings,
+  .online {
+    width: 60%;
+  }
+  .editor {
+    grid-template-columns: minmax(0, 1fr) 320px;
+  }
   .brand {
     top: calc(12px + var(--t));
   }
@@ -2139,11 +2284,12 @@ kbd {
   }
   .menu {
     top: calc(104px + var(--t));
-    grid-template-columns: 1fr 1fr;
-    width: min(560px, 74vw);
+    width: min(250px, 40vw);
+    gap: 0;
   }
   .mi {
-    padding: 6px 14px;
+    padding: 5px 14px;
+    min-height: 0;
   }
   .mi b {
     font-size: 23px;
@@ -2151,6 +2297,10 @@ kbd {
   .mi > span:last-child {
     display: none;
   }
+  .stage {
+    height: calc(40px + var(--b));
+  }
+  .stage .sl,
   .tower {
     display: none;
   }
@@ -2210,46 +2360,6 @@ kbd {
   }
   .rh h2 {
     font-size: 50px;
-  }
-  .garage {
-    top: 0;
-    height: 100%;
-    width: 52%;
-    left: auto;
-  }
-  .editor {
-    grid-template-columns: minmax(0, 1fr) 320px;
-    grid-template-rows: 1fr;
-  }
-}
-@media (max-width: 520px) {
-  .mi b {
-    font-size: 27px;
-  }
-  .menu {
-    top: calc(5.2vh + 190px);
-  }
-  .codebox .acts {
-    margin-left: 0;
-  }
-  .bio button {
-    font-size: 12px;
-  }
-  .etop {
-    gap: 6px;
-  }
-  .etop .icb {
-    width: 40px;
-    height: 40px;
-  }
-  .sta {
-    width: 170px;
-  }
-  .spd b {
-    font-size: 78px;
-  }
-  .elev {
-    width: 60vw;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -41085,8 +41195,8 @@ void main() {
   var WEATHER = {
     clear: { name: "晴朗", cov: 0.4, over: 0, sun: 1, fog: 1, cirrus: 0.55, wind: 0.9, shadow: 0.55 },
     cloudy: { name: "多云", cov: 0.53, over: 0.16, sun: 0.92, fog: 1.35, cirrus: 0.4, wind: 1.3, shadow: 0.75 },
-    mist: { name: "薄雾", cov: 0.46, over: 0.25, sun: 0.72, fog: 6.5, cirrus: 0.3, wind: 0.45, shadow: 0.3 },
-    rain: { name: "细雨", cov: 0.92, over: 0.88, sun: 0.16, fog: 3.6, cirrus: 0, wind: 1.7, shadow: 0, wet: 1 }
+    mist: { name: "薄雾", cov: 0.46, over: 0.25, sun: 0.72, fog: 21, fogH: 0.011, glow: 0.9, cirrus: 0.3, wind: 0.45, shadow: 0.3 },
+    rain: { name: "细雨", cov: 0.92, over: 0.88, sun: 0.16, fog: 6, cirrus: 0, wind: 1.7, shadow: 0, wet: 1 }
   };
   var Sky = class {
     constructor(renderer, quality) {
@@ -41319,6 +41429,22 @@ void main() {
   gl_FragColor = vec4( mix( texture2D( tBase, vUv ).rgb, s, uMix ), 1.0 );
 }`
   );
+  var ADAPT_FS = (
+    /* glsl */
+    `
+varying vec2 vUv; uniform sampler2D tSrc, tPrev; uniform float uK, uKey, uExpo;
+void main() {
+  float s = 0.0, w = 0.0;
+  for ( int y = 0; y < 6; y ++ ) for ( int x = 0; x < 8; x ++ ) {
+    vec2 u = ( vec2( float( x ), float( y ) ) + 0.5 ) / vec2( 8.0, 6.0 );
+    float k = mix( 1.0, 0.3, smoothstep( 0.55, 0.85, u.y ) ); // 天空少算一些
+    float l = dot( texture2D( tSrc, u ).rgb, vec3( 0.2126, 0.7152, 0.0722 ) ) * uExpo;
+    s += log2( clamp( l, 0.002, 8.0 ) ) * k; w += k;
+  }
+  float m = s / w, t = clamp( ( uKey - m ) * 0.55, -0.5, 0.9 );
+  gl_FragColor = vec4( mix( texture2D( tPrev, vec2( 0.5 ) ).r, t, uK ), m, 0.0, 1.0 );
+}`
+  );
   var RAYMASK_FS = (
     /* glsl */
     `
@@ -41366,7 +41492,7 @@ void main() {
     /* glsl */
     `
 varying vec2 vUv;
-uniform sampler2D tSrc, tAO, tBloom, tRays, tDrops;
+uniform sampler2D tSrc, tAO, tBloom, tRays, tDrops, tAdapt;
 uniform vec2 uTexel, uOutTexel; uniform float uExp, uAO, uBloom, uRays, uVig, uGrain, uT, uSpeed, uSharp, uSat, uCon, uFade, uWarm, uWetLens, uFlash;
 uniform vec2 uFoe; uniform vec3 uGain, uLift; uniform vec3 uFadeCol;
 ${DEPTH_GLSL}
@@ -41411,7 +41537,7 @@ void main() {
   c = mix( c, texture2D( tBloom, uv ).rgb, uBloom );
   c += texture2D( tRays, uv ).rgb * uRays;
   vec2 q = vUv - 0.5; float vg = 1.0 - uVig * smoothstep( 0.15, 0.95, dot( q, q ) * 2.0 );
-  c *= uExp * vg;
+  c *= uExp * exp2( texture2D( tAdapt, vec2( 0.5 ) ).r ) * vg;
   c *= vec3( 1.0 + 0.09 * uWarm, 1.0, 1.0 - 0.10 * uWarm );
   vec3 o = agx( c );
   float l = dot( o, vec3( 0.2126, 0.7152, 0.0722 ) );
@@ -41451,6 +41577,7 @@ void main() {
         aob: fsMaterial(AOBLUR_FS, { tDepth: { value: null }, uProj: { value: new Vector4() }, tAO: { value: null }, uTexel: { value: new Vector2() } }),
         down: fsMaterial(DOWN_FS, { tSrc: { value: null }, uTexel: { value: new Vector2() }, uFirst: { value: 0 } }),
         up: fsMaterial(UP_FS, { tSrc: { value: null }, tBase: { value: null }, uTexel: { value: new Vector2() }, uMix: { value: 0.6 } }),
+        adapt: fsMaterial(ADAPT_FS, { tSrc: { value: null }, tPrev: { value: null }, uK: { value: 1 }, uKey: { value: -2.4 }, uExpo: { value: 1 } }),
         mask: fsMaterial(RAYMASK_FS, { tSrc: { value: null }, tDepth: { value: null }, uSun: { value: new Vector2() }, uAspect: { value: 1.6 } }),
         rays: fsMaterial(RAYBLUR_FS, { tSrc: { value: null }, uSun: { value: new Vector2() }, uLen: { value: 0.35 } }),
         dof: fsMaterial(DOF_FS, { tSrc: { value: null }, tDepth: { value: null }, uProj: { value: new Vector4() }, uTexel: { value: new Vector2() }, uDof: { value: new Vector3(6, 0, 12) } }),
@@ -41461,6 +41588,7 @@ void main() {
           tRays: { value: null },
           tDepth: { value: null },
           tDrops: { value: null },
+          tAdapt: { value: null },
           uProj: { value: new Vector4() },
           uTexel: { value: new Vector2() },
           uOutTexel: { value: new Vector2() },
@@ -41494,6 +41622,9 @@ void main() {
       this.u.tRays.value = black;
       this.dof = { on: false, focus: 6, aperture: 0.5, max: 14 };
       this.w = this.h = 0;
+      this.key = -2.4;
+      this.snap = true;
+      this.ad = [this._rt(1, 1), this._rt(1, 1)];
     }
     _rt(w, h2, o = {}) {
       return new WebGLRenderTarget(Math.max(1, Math.round(w)), Math.max(1, Math.round(h2)), { type: HalfFloatType, format: RGBAFormat, depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter, generateMipmaps: false, ...o });
@@ -41586,6 +41717,16 @@ void main() {
         up = this.ups[i];
       }
       this.u.tBloom.value = up.texture;
+      const e = m.adapt.uniforms, [A, B] = this.ad;
+      e.tSrc.value = this.mips[this.mips.length - 1].texture;
+      e.tPrev.value = A.texture;
+      e.uK.value = this.snap ? 1 : 1 - Math.exp(-1.6 * dt);
+      e.uKey.value = this.key;
+      e.uExpo.value = this.u.uExp.value;
+      fsRender(r2, m.adapt, B);
+      this.ad.reverse();
+      this.snap = false;
+      this.u.tAdapt.value = B.texture;
       if (q.rays && sunScreen && sunScreen.k > 0.01) {
         const a = m.mask.uniforms;
         a.tSrc.value = this.main.texture;
@@ -47548,8 +47689,8 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
       const s = app.scene;
       s.environment = sky.envRT.texture;
       this.night = tod.night || 0;
-      G.uFogA.value.set(22e-5 * b.fog * wt.fog, 45e-4, 0, 1);
-      G.uFogB.value.set(1, 1, 1, 0.5);
+      G.uFogA.value.set(22e-5 * b.fog * wt.fog, wt.fogH ?? 45e-4, 0, 1);
+      G.uFogB.value.set(1, 1, 1, wt.glow ?? 0.5);
       G.uCloudSh.value.set(wt.shadow ?? 0.5, 0.55, 0, 0);
       G.uWet.value = this.wet;
       G.uNight.value = this.night;
@@ -47576,6 +47717,10 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
         l.color.copy(sky.sunColor);
       });
       this.expo = sky.exposure * 0.32;
+      if (app.post) {
+        app.post.key = this.night ? -4.3 : -2.4;
+        app.post.snap = true;
+      }
       const m = sky.exposure;
       this.amb.set(0.4, 0.55, 0.7).multiplyScalar(this.night ? 0.04 : this.tod === "noon" ? 1 : 0.55);
     }
@@ -49344,7 +49489,7 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
       this._apply(dt, fov2, roll2, near, s.bump * sat(v / 9) * 0.6 + (this.push > 0.5 ? 0.06 : 0));
       this.init = false;
     }
-    _apply(dt, fov2, roll2, near, buzz) {
+    _apply(dt, fov2, roll2, near, buzz, raw) {
       const c = this.cam;
       this.shake = Math.max(0, this.shake - dt * 2.4);
       const a = (this.shake * this.shake * 0.1 + buzz * 0.1) * this.shakeK, t = this.t * 31;
@@ -49357,7 +49502,7 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
       this.roll = damp(this.roll, roll2, 9, dt);
       c.rotateZ(this.roll);
       this.fov = this.init ? fov2 : damp(this.fov, fov2, 5, dt);
-      const pf = c.aspect < 1 ? lerp2(this.fov, 84, sat((1 - c.aspect) * 1.1)) : this.fov;
+      const pf = c.aspect < 1 && !raw ? lerp2(this.fov, 84, sat((1 - c.aspect) * 1.1)) : this.fov;
       if (Math.abs(c.fov - pf) > 0.01 || c.near !== near) {
         c.fov = pf;
         c.near = near;
@@ -49386,8 +49531,9 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
       this.look.lerp(_l, f);
       const p = this.pos.clone(), l = this.look.clone();
       if (o.bias) this._turn(o.bias, fv);
-      if (o.track) this.fov = fv;
-      this._apply(dt, fv, o.roll || 0, 0.06, 0);
+      if (o.lift) this.look.y -= Math.tan(o.lift * fv * DEG / 2) * this.pos.distanceTo(this.look);
+      if (o.track || o.raw) this.fov = fv;
+      this._apply(dt, fv, o.roll || 0, 0.06, 0, o.raw);
       this.pos.copy(p);
       this.look.copy(l);
       this.init = false;
@@ -49408,7 +49554,7 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
       return p;
     }
     /** 菜单巡游：机位全部用赛道坐标描述（前后 ds、横向 lat、离地 h），画面始终通透 */
-    cinematic(dt, r2, ground, track, bias = 0) {
+    cinematic(dt, r2, ground, track, bias = 0, lift = 0) {
       const C = this.cine, P2 = r2.pos, T2 = track, o = this._o || (this._o = {});
       C.t -= dt;
       const me = T2.locate(P2.x, P2.z, this._hint ?? -1, this._m || (this._m = {}), P2.y);
@@ -49474,16 +49620,20 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
         this.pos.lerp(_d2, k);
         this.look.lerp(_l, 1 - Math.exp(-14 * dt));
       }
+      const nar = this.cam.aspect < 1 ? clamp2(0.82 / this.cam.aspect, 1, 1.8) : 1;
+      if (size) size *= nar;
+      else if (!fix) f = Math.min(70, f * lerp2(1, nar, 0.5));
       if (size) f = clamp2(2 * Math.atan(size / 2 / this.pos.distanceTo(this.look)) / DEG, 12, 64);
       if (fix) {
         const d = this.pos.distanceTo(P2);
-        f = clamp2(2 * Math.atan(2 / d) / DEG, 11, 56);
+        f = clamp2(2 * Math.atan(2 * nar / d) / DEG, 11, 60);
         if ((T2.closed ? wrapAngle((C.s - me.s) / T2.len * TAU) : C.s - me.s) < -9 / T2.len * (T2.closed ? TAU : T2.len)) C.t = 0;
       }
       this.fov = f;
       const keep = this.look.clone();
       if (bias) this._turn(bias, f);
-      this._apply(dt, f, 0, 0.15, 3e-3);
+      if (lift) this.look.y -= Math.tan(lift * f * DEG / 2) * this.pos.distanceTo(this.look);
+      this._apply(dt, f, 0, 0.15, 3e-3, true);
       this.look.copy(keep);
       this.init = false;
     }
@@ -51140,7 +51290,7 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
         return;
       }
       if (this.mode === "demo") {
-        this.rig.cinematic(dt, me.rider, g, this.w.track, this.app.ui?.sideBias?.() ?? 0);
+        this.rig.cinematic(dt, me.rider, g, this.w.track, this.app.ui?.sideBias?.() ?? 0, this.app.ui?.topBias?.() ?? 0);
         return;
       }
       if (this.phase === "intro" || this.phase === "wait") {
@@ -51598,8 +51748,14 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
       comp.ratio.value = 5;
       comp.attack.value = 4e-3;
       comp.release.value = 0.18;
+      const lim = this.lim = c.createDynamicsCompressor();
+      lim.threshold.value = -5;
+      lim.knee.value = 3;
+      lim.ratio.value = 20;
+      lim.attack.value = 1e-3;
+      lim.release.value = 0.09;
       this.master = c.createGain();
-      this.master.connect(comp).connect(c.destination);
+      this.master.connect(comp).connect(lim).connect(c.destination);
       const bus = () => {
         const g = c.createGain();
         g.connect(this.master);
@@ -51684,10 +51840,10 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
       if (!this.ctx) return;
       const s = this.set, t = this.ctx.currentTime;
       const v = (x) => x * x;
-      this.master.gain.setTargetAtTime(this.muted ? 0 : v(s.master) * 1.1, t, 0.05);
+      this.master.gain.setTargetAtTime(this.muted ? 0 : v(s.master) * 1.95, t, 0.05);
       this.sfx.gain.setTargetAtTime(v(s.sfx) * 1.2, t, 0.05);
       this.amb.gain.setTargetAtTime(v(s.sfx) * 0.9 * (this.quiet ?? 1), t, 0.05);
-      this.mus.gain.setTargetAtTime(v(s.music) * 0.62, t, 0.05);
+      this.mus.gain.setTargetAtTime(v(s.music) * 1.6, t, 0.05);
     }
     mute(m) {
       this.muted = m;
@@ -52626,9 +52782,9 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
       g.drawImage(this.eb, 0, 0);
       g.globalAlpha = 1;
       const X = (s) => clamp2(s / T2.len, 0, 1) * w;
-      const me = S3.me.sim, x = X(me.s);
-      g.fillStyle = "rgba(16,36,44,.46)";
-      if (S3.mode !== "free") g.fillRect(x, top - 8 * d, w - x, bot - top + 8 * d);
+      const at = (m) => m.prog < 0 && T2.closed ? 0 : m.s, me = S3.me.sim, ms = at(me), x = X(ms);
+      g.fillStyle = "rgba(16,36,44,.52)";
+      if (S3.mode !== "free" && x > 1) g.fillRect(0, top - 8 * d, x, bot - top + 8 * d);
       const mark = (s, col, r2) => {
         const mx = X(s), y2 = Y(p.at(s / T2.len));
         g.beginPath();
@@ -52642,8 +52798,8 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
       if (S3.mode === "free" && S3.cards) {
         for (const k of S3.cards) if (!k.got) mark(k.s, "#e2532d", 3.4 * d);
       }
-      for (const e of S3.R) if (!e.me) mark(e.sim.s, "#6fc3cc", 3.6 * d);
-      const y = Y(p.at(me.s / T2.len));
+      for (const e of S3.R) if (!e.me) mark(at(e.sim), "#6fc3cc", 3.6 * d);
+      const y = Y(p.at(ms / T2.len));
       g.fillStyle = "#ffb21a";
       g.strokeStyle = "#10242c";
       g.lineWidth = 1.4 * d;
@@ -53694,10 +53850,18 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
     hide() {
       this.show(null, null, "");
     }
+    /** 竖放的手机或窄窗口：菜单改成上下排布（与样式表同一条件） */
+    get port() {
+      return innerWidth <= 600 || innerWidth <= 860 && innerHeight >= innerWidth;
+    }
+    /** 竖屏首页：标题在上、菜单在下，主体抬到中间偏上 */
+    topBias() {
+      return this.key === "home" && this.port ? 0.12 : 0;
+    }
     /** 菜单遮住的一侧：返回主体应偏移的比例（1 = 半个画面宽），正值向右 */
     sideBias() {
       const k = this.key;
-      if (innerWidth < 860) return 0;
+      if (this.port) return 0;
       if (k === "home") return 0.4;
       if (/^(setup|album|online|lobby|settings|garage|results)$/.test(k)) {
         const s = this.el.querySelector(".sheet");
@@ -55414,10 +55578,11 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
     _layout() {
       const S3 = this.session;
       if (!S3?.garage) return;
-      const wide = innerWidth > 860;
+      const wide = !this.ui.port;
       S3.orbit.bias = this.ui.sideBias();
-      S3.orbit.h = wide ? 0.82 : 0.28;
-      S3.orbit.fov = wide ? 34 : 46;
+      S3.orbit.lift = wide ? 0 : 0.56;
+      S3.orbit.raw = !wide;
+      S3.orbit.fov = wide ? 34 : 66;
     }
     restyle() {
       const S3 = this.session;

@@ -41,8 +41,12 @@ export class UI {
   /** 换页。back：返回键 / Esc 的动作 */
   show(el, back = null, key = '') { this.closeModal(); clear(this.el); this.cur = el; this.back = back; this.key = key; if (el) this.el.append(el); document.body.dataset.screen = key; }
   hide() { this.show(null, null, ''); }
+  /** 竖放的手机或窄窗口：菜单改成上下排布（与样式表同一条件） */
+  get port() { return innerWidth <= 600 || (innerWidth <= 860 && innerHeight >= innerWidth); }
+  /** 竖屏首页：标题在上、菜单在下，主体抬到中间偏上 */
+  topBias() { return this.key === 'home' && this.port ? 0.12 : 0; }
   /** 菜单遮住的一侧：返回主体应偏移的比例（1 = 半个画面宽），正值向右 */
-  sideBias() { const k = this.key; if (innerWidth < 860) return 0; if (k === 'home') return 0.40; if (/^(setup|album|online|lobby|settings|garage|results)$/.test(k)) { const s = this.el.querySelector('.sheet'); if (s) return -Math.min(0.62, s.offsetWidth / innerWidth); } return 0; }
+  sideBias() { const k = this.key; if (this.port) return 0; if (k === 'home') return 0.40; if (/^(setup|album|online|lobby|settings|garage|results)$/.test(k)) { const s = this.el.querySelector('.sheet'); if (s) return -Math.min(0.62, s.offsetWidth / innerWidth); } return 0; }
   toast(t, bad) { const n = h(bad ? 'p.bad' : 'p', t); this.toasts.append(n); while (this.toasts.children.length > 3) this.toasts.firstChild.remove(); setTimeout(() => n.classList.add('out'), 2800); setTimeout(() => n.remove(), 3200); }
   escape() { if (this.modal) { this.closeModal(); return true; } if (this.back) { this.app.audio.ui(2); this.back(); return true; } return false; }
   head(title, back, ...x) { return h('header.hd', h('button.icb', { type: 'button', 'aria-label': '返回', onclick: () => { this.app.audio.ui(2); back(); } }, icon('back')), h('h2', title), h('span.sp'), x); }

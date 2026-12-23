@@ -68,7 +68,7 @@ class App {
   }
   backToEditor() { const o = this.editBack; this.resume(); if (o) { this.go('editor', o).then(() => { if (this.editor) this.editor.dirty = o.dirty; }); } }
   _garage(on) { const S = this.session; if (!S) return; S.garage = on; S.solo(on); S.orbit = on ? { yaw: -2.35, pitch: 0.12, dist: 3.9, fov: 34, h: 0.82, rel: true, dmin: 1.2, dmax: 7, pmin: -0.08, spin: 0.14 } : null; S.rig.reset(); this._layout(); }
-  _layout() { const S = this.session; if (!S?.garage) return; const wide = innerWidth > 860; S.orbit.bias = this.ui.sideBias(); S.orbit.h = wide ? 0.82 : 0.28; S.orbit.fov = wide ? 34 : 46; }
+  _layout() { const S = this.session; if (!S?.garage) return; const wide = !this.ui.port; S.orbit.bias = this.ui.sideBias(); S.orbit.lift = wide ? 0 : 0.56; S.orbit.raw = !wide; S.orbit.fov = wide ? 34 : 66; }
   restyle() { const S = this.session; if (S) S.restyle({ ...store.me, name: store.me.name || '我' }); }
 
   pause() { const S = this.session; if (!S || this.state !== 'ride') return; if (S.mode !== 'online') { S.paused = true; this.audio.hush(); } this.state = 'pause'; this.hud.show(false); this.input.touch.steer = 0; this.ui.pause(S); }
