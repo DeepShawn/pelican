@@ -365,6 +365,7 @@ export class UI {
           { type: 'button', title: '设置', 'aria-label': '设置', onclick: go(() => a.go('settings')) },
           icon('gear'),
         ),
+        globalThis.claude?.use ? h('claude-share') : null,
       ),
       st,
     );
@@ -1025,6 +1026,7 @@ export class UI {
                   '邀请链接',
                 )
               : null,
+            net.kind === 'room' ? h('claude-share') : null,
           ),
         ),
         h('ul.players', slots),
@@ -1322,6 +1324,7 @@ export class UI {
             s.quality,
             (v) => {
               s.quality = v;
+              a.force = null;
               sv();
               need.textContent = v !== q0 ? '返回时会重新生成场景' : '';
             },

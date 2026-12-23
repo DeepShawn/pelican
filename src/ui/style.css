@@ -288,6 +288,12 @@ em {
 .home .icb {
   background: rgba(16, 36, 44, 0.55);
 }
+claude-share {
+  --claude-color: #f5f2e9;
+  --claude-background: rgba(16, 36, 44, 0.55);
+  --claude-radius: 10px;
+  --claude-height: 44px;
+}
 .home .icb:hover {
   background: var(--pouch);
   color: var(--ink);

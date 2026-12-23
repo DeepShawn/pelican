@@ -20,10 +20,15 @@ export const cleanCode = (s) =>
 /** 可用通道，按优先级排列 */
 export async function available() {
   const L = [];
-  const [ws, room] = await Promise.all([WsTransport.probe(), globalThis.claude?.use ? artifactRoom() : null]);
+  // 房间能力在个别环境里要等很久才答复，最多等 8 秒
+  const inArtifact = !!globalThis.claude?.use;
+  const [ws, room] = await Promise.all([
+    inArtifact ? null : WsTransport.probe(),
+    inArtifact ? Promise.race([artifactRoom(), new Promise((r) => setTimeout(r, 8000, null))]) : null,
+  ]);
   if (ws) L.push('ws');
   if (room) L.push('room');
-  if (!globalThis.claude?.use && globalThis.RTCPeerConnection) L.push('p2p');
+  if (!inArtifact && globalThis.RTCPeerConnection) L.push('p2p');
   if (globalThis.BroadcastChannel) L.push('tab');
   return L;
 }

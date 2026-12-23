@@ -15,6 +15,7 @@ import { Hud } from './ui/hud.js';
 import { UI } from './ui/screens.js';
 import { Editor } from './ui/editor.js';
 import { store } from './ui/store.js';
+import { artifactRoom } from './net/transport.js';
 import { h } from './ui/dom.js';
 import { clamp } from './core/math.js';
 
@@ -86,7 +87,8 @@ class App {
     this.gpu = g.name;
     this.mobile = g.mobile;
     const force = new URLSearchParams(location.search).get('q');
-    if (PRESETS[force]) this.settings.quality = force;
+    this.force = PRESETS[force] ? force : null; // 只在这次打开时生效，不写进设置
+    if (globalThis.claude?.use) artifactRoom(); // 先问一声，点开联机页时就不用等
     if (g.mobile || matchMedia('(pointer:coarse)').matches) this.hud.enableTouch();
     addEventListener('touchstart', () => this.hud.enableTouch(), { once: true, passive: true });
     await Promise.race([
@@ -130,7 +132,7 @@ class App {
     else this.go('home');
   }
   _gfx() {
-    const k = this.settings.quality === 'auto' ? this.autoKey : this.settings.quality;
+    const k = this.force || (this.settings.quality === 'auto' ? this.autoKey : this.settings.quality);
     const q = (this.q = { ...PRESETS[k], key: k });
     const r = this.renderer;
     this.tg = new TexGen(r, q);
@@ -436,15 +438,16 @@ class App {
     if (globalThis.claude?.use) {
       try {
         const d = await globalThis.claude.use('downloads');
-        if (!d) {
-          this.ui.toast('当前页面不能保存文件', 1);
-          return false;
+        if (d) {
+          // 那里的安全策略不许 fetch(data:)，自己解码
+          await d.save({ filename: name, data: Uint8Array.from(atob(url.slice(url.indexOf(',') + 1)), (c) => c.charCodeAt(0)) });
+          return true;
         }
-        await d.save({ filename: name, data: await (await fetch(url)).blob() });
-        return true;
-      } catch {
-        return false;
+      } catch (e) {
+        if (e?.code === 'declined') return false;
       }
+      this.ui.toast('照片没有保存成功', 1);
+      return false;
     }
     const a = h('a', { href: url, download: name });
     document.body.append(a);
@@ -693,7 +696,7 @@ class App {
         this.raised = false;
         this._size();
         this.ft = 18;
-      } else if (this.ft > 30 && this.settings.quality === 'auto' && this.q.key !== 'low') this.degrade = true;
+      } else if (this.ft > 30 && this.settings.quality === 'auto' && !this.force && this.q.key !== 'low') this.degrade = true;
     } else if (this.fast > 5 && this.dyn < Math.min(1, this.cap || 1) - 0.01) {
       this.fast = 0;
       this.dyn = Math.min(1, this.cap || 1, this.dyn * 1.08);

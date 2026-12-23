@@ -335,9 +335,11 @@ export class RoomTransport extends Base {
     await r.presence({ g: 1, id: this.id, t: this.t0, h: create ? 1 : 0, q: [], s: null });
     const read = (p) => {
       const d = p.presence;
-      if (!d || d.g !== 1 || typeof d.id !== 'string') return;
+      if (!d || d.g !== 1 || typeof d.id !== 'string' || !/^[a-z0-9]{1,12}$/.test(d.id)) return;
       if (p.sameTab) return;
       if (this.map.get(p.peer) !== d.id) {
+        // 编号已经有主就不理会，免得有人冒充别人
+        if (d.id === this.id || [...this.map.values()].includes(d.id)) return;
         const old = this.map.get(p.peer);
         if (old) this._gone(old);
         if (this.map.size >= 7) return;
