@@ -79,7 +79,8 @@ export function strokeToPoints(raw, closeDist = 60) {
   const smoothPass = (q, r) => q.map((_, i) => { let x = 0, z = 0, w = 0; for (let k = -r; k <= r; k++) { let j = i + k; if (closed) j = mod(j, q.length); else if (j < 0 || j >= q.length) continue; const g = Math.exp(-(k * k) / (r * r * 0.5)); x += q[j][0] * g; z += q[j][1] * g; w += g; } return [x / w, z / w]; });
   if (closed) { const gap = resample([b, a], 6, false).pts.slice(1, -1); p = p.concat(gap); }
   const e0 = p[0], e1 = p[p.length - 1]; p = smoothPass(p, 3); if (!closed) { p[0] = e0; p[p.length - 1] = e1; }
-  let s = simplify(closed ? [...p, p[0]] : p, 1.6); if (closed) s = s.slice(0, -1);
+  // 控制点越少越好调整：在 4 米误差内尽量精简，平均约 70 米一个点
+  let s; for (const tol of [1.6, 2.4, 3.2, 4]) { s = simplify(closed ? [...p, p[0]] : p, tol); if (closed) s = s.slice(0, -1); if (s.length <= Math.max(8, L / 70)) break; }
   return { pts: s.map((q) => [Math.round(q[0] * 2) / 2, Math.round(q[1] * 2) / 2]), closed };
 }
 

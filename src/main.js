@@ -63,11 +63,11 @@ class App {
 
   // ---------- 页面 ----------
   async go(s, o = {}) {
-    if (this.busy) return; if (this.editor && s !== 'editor') { this.editor.close(); this.editor = null; } const S = this.session; if (S?.mode !== 'demo' && !(s === 'settings' && o.from)) { await this.demo(); } if (s !== 'garage' && this.session?.garage) this._garage(false); this.state = s; this.photoOn = false; const u = this.ui; if (s === 'home') u.home(); else if (s === 'setup') u.setup(o); else if (s === 'garage') { this._garage(true); u.garage(); } else if (s === 'online') u.online(o); else if (s === 'editor') { this.editor?.close(); this.editor = new Editor(this, o); } else if (s === 'settings') u.settings(o); else if (s === 'album') u.album();
+    if (this.busy) return; if (this.editor && s !== 'editor') { this.editor.close(); this.editor = null; } const S = this.session; if (S?.mode !== 'demo' && !(s === 'settings' && o.from)) { await this.demo(); } if (s !== 'garage' && this.session?.garage) this._garage(false); this.state = s; this.photoOn = false; const u = this.ui; if (s === 'home') u.home(); else if (s === 'setup') u.setup(o); else if (s === 'garage') { u.garage(); this._garage(true); } else if (s === 'online') u.online(o); else if (s === 'editor') { this.editor?.close(); this.editor = new Editor(this, o); } else if (s === 'settings') u.settings(o); else if (s === 'album') u.album();
   }
   backToEditor() { const o = this.editBack; this.resume(); if (o) { this.go('editor', o).then(() => { if (this.editor) this.editor.dirty = o.dirty; }); } }
   _garage(on) { const S = this.session; if (!S) return; S.garage = on; S.solo(on); S.orbit = on ? { yaw: -2.35, pitch: 0.12, dist: 3.9, fov: 34, h: 0.82, rel: true, dmin: 1.2, dmax: 7, pmin: -0.08, spin: 0.14 } : null; S.rig.reset(); this._layout(); }
-  _layout() { const S = this.session; if (!S?.garage) return; const wide = innerWidth > 860; S.orbit.shift = wide ? 0.62 * Math.tan(S.orbit.fov * Math.PI / 360) * this.aspect * Math.min(1, 430 / innerWidth * 1.9) : 0; S.orbit.h = wide ? 0.82 : 0.28; S.orbit.fov = wide ? 34 : 46; }
+  _layout() { const S = this.session; if (!S?.garage) return; const wide = innerWidth > 860; S.orbit.bias = this.ui.sideBias(); S.orbit.h = wide ? 0.82 : 0.28; S.orbit.fov = wide ? 34 : 46; }
   restyle() { const S = this.session; if (S) S.restyle({ ...store.me, name: store.me.name || '我' }); }
 
   pause() { const S = this.session; if (!S || this.state !== 'ride') return; if (S.mode !== 'online') { S.paused = true; this.audio.hush(); } this.state = 'pause'; this.hud.show(false); this.input.touch.steer = 0; this.ui.pause(S); }

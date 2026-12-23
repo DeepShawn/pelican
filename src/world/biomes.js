@@ -23,7 +23,7 @@ export const BIOMES = {
         const cliff = smooth(0.02, 0.34, n.get(u / 330 + 40, 7.1));
         let h;
         if (s < 0) { // 海底与零星礁岛
-          h = -lerp(0.045, 0.22, cliff) * -s; h = Math.max(h, -26 - 6 * n.get(x / 300, z / 300));
+          h = 0.075 * s - lerp(-0.030, 0.145, cliff) * 38 * (1 - Math.exp(s / 38)); h = Math.max(h, -26 - 6 * n.get(x / 300, z / 300));
           const isl = n2.fbm(x / 210 + 11, z / 210, 4) - 0.22 - 0.24 * smooth(300, 900, -s); if (isl > 0 && s < -70) h = lerp(h, 26 * isl * 3.2, smooth(0, 0.07, isl));
         } else {
           const beach = s < 46 ? 0.052 * s : 2.4 + (s - 46) * 0.012;

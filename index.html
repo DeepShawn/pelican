@@ -236,7 +236,7 @@ em {
   top: calc(5.2vh + var(--t));
 }
 .brand h1 {
-  font: clamp(76px, 17vh, 168px)/.92 var(--disp);
+  font: clamp(64px, 16.5vh, 168px)/.92 var(--disp);
   letter-spacing: -.01em;
 }
 .brand p {
@@ -247,9 +247,9 @@ em {
 .menu {
   position: absolute;
   left: calc(4.6vw - 14px + var(--l));
-  top: calc(5.2vh + clamp(150px, 27vh, 270px));
+  top: calc(5.2vh + clamp(118px, 26vh, 270px));
   display: grid;
-  gap: 2px;
+  gap: clamp(0px, .5vh, 6px);
   width: min(430px, 90vw);
 }
 .mi {
@@ -259,7 +259,7 @@ em {
   column-gap: 14px;
   align-items: center;
   text-align: left;
-  padding: 8px 20px 9px 14px;
+  padding: clamp(4px, 1.1vh, 11px) 20px clamp(5px, 1.2vh, 12px) 14px;
   isolation: isolate;
 }
 .mi::before {
@@ -318,7 +318,7 @@ em {
 .stage {
   position: absolute;
   inset: auto 0 0;
-  height: calc(clamp(70px, 14vh, 120px) + var(--b));
+  height: calc(clamp(56px, 13vh, 120px) + var(--b));
   pointer-events: none;
 }
 .stage canvas {
@@ -490,7 +490,7 @@ em {
 .seg button {
   min-height: 36px;
   min-width: 38px;
-  padding: 0 12px;
+  padding: 0 11px;
   border-radius: 7px;
   display: inline-flex;
   align-items: center;
@@ -671,6 +671,7 @@ textarea::placeholder {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
   gap: 14px;
+  grid-auto-rows: max-content;
   align-content: start;
   padding: 3px 14px 24px 3px;
   overscroll-behavior: contain;
@@ -1099,6 +1100,13 @@ textarea::placeholder {
   font: 25px/1 var(--disp);
   width: 26px;
 }
+.res .md {
+  width: 22px;
+  border-radius: 50%;
+}
+.res .md:not(.m1, .m2, .m3) {
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
 .res span {
   flex: 1;
   font-weight: 600;
@@ -1413,9 +1421,12 @@ kbd {
   text-align: right;
 }
 .eside .stats {
-  gap: 4px 18px;
+  gap: 4px 15px;
   margin: 14px 0 6px;
   min-height: 45px;
+}
+.eside .stats dd {
+  font-size: 20px;
 }
 .photo {
   pointer-events: none;
@@ -1491,7 +1502,7 @@ kbd {
 #ui > .pc {
   position: absolute;
   right: calc(26px + var(--r));
-  bottom: calc(150px + var(--b));
+  bottom: calc(196px + var(--b));
   width: min(310px, 60vw);
   transform: rotate(-3deg);
   animation: card .5s cubic-bezier(.2, 1.3, .4, 1);
@@ -43051,7 +43062,7 @@ void main() {
           const cliff = smooth(0.02, 0.34, n.get(u / 330 + 40, 7.1));
           let h2;
           if (s < 0) {
-            h2 = -lerp2(0.045, 0.22, cliff) * -s;
+            h2 = 0.075 * s - lerp2(-0.03, 0.145, cliff) * 38 * (1 - Math.exp(s / 38));
             h2 = Math.max(h2, -26 - 6 * n.get(x / 300, z / 300));
             const isl = n2.fbm(x / 210 + 11, z / 210, 4) - 0.22 - 0.24 * smooth(300, 900, -s);
             if (isl > 0 && s < -70) h2 = lerp2(h2, 26 * isl * 3.2, smooth(0, 0.07, isl));
@@ -43785,8 +43796,12 @@ void main() {
       p[0] = e0;
       p[p.length - 1] = e1;
     }
-    let s = simplify(closed ? [...p, p[0]] : p, 1.6);
-    if (closed) s = s.slice(0, -1);
+    let s;
+    for (const tol of [1.6, 2.4, 3.2, 4]) {
+      s = simplify(closed ? [...p, p[0]] : p, tol);
+      if (closed) s = s.slice(0, -1);
+      if (s.length <= Math.max(8, L / 70)) break;
+    }
     return { pts: s.map((q) => [Math.round(q[0] * 2) / 2, Math.round(q[1] * 2) / 2]), closed };
   }
   function centerline(ctrl, closed, ds = 2) {
@@ -47483,6 +47498,14 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
       }
       await step2(0.84, "布置赛会");
       w.props.build();
+      {
+        const t = w.track, n = t.n, m = Math.ceil(1.2 / t.ds);
+        w.fence = [new Uint8Array(n), new Uint8Array(n)];
+        for (const e of w.props.barriers) {
+          const o = t.locate(e.x, e.z);
+          for (let k = -m; k <= m; k++) w.fence[o.lat > 0 ? 1 : 0][t.closed ? (o.i + k + n) % n : clamp2(o.i + k, 0, n - 1)] = 1;
+        }
+      }
       const g = w.group;
       g.add(w.terrain.group, w.veg.group, w.road.group, w.props.group);
       if (w.water) g.add(w.water.mesh);
@@ -47643,9 +47666,7 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
           o.gy = gy;
           o.surfKey = this.def.surface;
           o.surface = SURF[this.def.surface];
-          const m = this.road?.railMask;
           if (br) o.rail = hw + 0.02;
-          else if (m && m[o.lat > 0 ? 1 : 0][o.i]) o.rail = hw + 0.7;
         }
       }
       if (!on2) {
@@ -47660,9 +47681,11 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
         o.surfKey = near ? "shoulder" : sl > 0.75 ? "rock" : b.strata || th < b.shoreH * 0.8 ? "sand" : "grass";
         o.surface = SURF[o.surfKey];
         o.wall = sl > 1.5 ? 1 : 0;
-        const m = this.road?.railMask;
-        if (near && m && !br && m[o.lat > 0 ? 1 : 0][o.i]) {
-        }
+      }
+      if (!br && al > hw && al < hw + 2.4 && Math.abs(along) < 3 && y - o.y < 1.2 && o.y - y < 1.5) {
+        const q = o.lat > 0 ? 1 : 0;
+        if (this.road?.railMask?.[q][o.i]) o.rail = hw + 0.7;
+        else if (this.fence?.[q][o.i]) o.rail = hw + 1.2;
       }
       o.on = on2;
       return o;
@@ -47690,7 +47713,7 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
       seed: 297,
       tod: "noon",
       weather: "clear",
-      laps: 2,
+      laps: 1,
       pts: [[-395, -379], [-253, -443], [-6, -493], [95, -561], [320, -452], [487, -335], [609, -123], [389, -39], [332, 56], [151, 86], [-100, 104], [-186, -133], [-333, -160]]
     }),
     T("pelican", "鹈鹕环线", "从地图上看，这条路就是一只鹈鹕", {
@@ -47698,7 +47721,7 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
       seed: 190,
       tod: "dawn",
       weather: "clear",
-      laps: 2,
+      laps: 1,
       pts: [[375, -1], [385, 39], [314, 75], [228, 137], [105, 184], [-28, 184], [-133, 137], [-190, 56], [-195, -39], [-163, -124], [-169, -183], [-220, -162], [-285, -142], [-353, -162], [-427, -215], [-532, -278], [-399, -269], [-285, -269], [-211, -305], [-142, -322], [-87, -276], [-84, -191], [-106, -107], [-82, -43], [-9, -79], [105, -77], [219, -47]]
     }),
     T("coast-2", "跨海八字", "长桥冲向礁岛，再从立交下穿回来", {
@@ -47706,7 +47729,7 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
       seed: 316,
       tod: "dusk",
       weather: "cloudy",
-      laps: 2,
+      laps: 1,
       pts: [[-116, -69], [-186, -305], [-344, -282], [-495, -183], [-429, 40], [-340, 33], [53, -104], [264, -45], [246, 44], [66, 247], [22, 287]]
     }),
     T("alpine-1", "雪山环湖", "左手松林，右手冰川湖，坡长弯缓", {
@@ -47714,7 +47737,7 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
       seed: 367,
       tod: "noon",
       weather: "clear",
-      laps: 2,
+      laps: 1,
       pts: [[430, -345], [499, -118], [673, 82], [340, 334], [185, 192], [-136, 220], [-280, 104], [-172, -290], [42, -348], [241, -433]]
     }),
     T("alpine-2", "云杉盘山道", "八个发卡弯连续爬升，点到点冲顶", {
@@ -47731,7 +47754,7 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
       seed: 18,
       tod: "dusk",
       weather: "clear",
-      laps: 2,
+      laps: 1,
       pts: [[364, -214], [425, -17], [433, 169], [283, 433], [165, 554], [-108, 515], [-352, 424], [-220, 93], [-248, -122], [-53, -174], [118, -256]]
     }),
     T("autumn-2", "雨中枫林", "路面湿滑，入弯前早点刹车", {
@@ -47747,7 +47770,7 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
       seed: 32,
       tod: "dusk",
       weather: "clear",
-      laps: 3,
+      laps: 2,
       pts: [[116, 147], [-64, -7], [-189, -67], [-255, -228], [-242, -409], [-179, -567], [-63, -551], [103, -476], [269, -214], [167, -24]]
     }),
     T("desert-2", "峡谷砂石路", "钻过台地间的隘口，后轮会一直想往外滑", {
@@ -47756,7 +47779,7 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
       tod: "noon",
       weather: "clear",
       surface: "gravel",
-      laps: 3,
+      laps: 2,
       pts: [[46, 16], [-220, -55], [-309, -28], [-288, 83], [-202, 162], [-144, 261], [-72, 182], [21, -54], [66, -149], [139, -213], [248, -177], [317, -71], [253, 47], [183, 45]]
     }),
     T("spring-1", "十里樱堤", "绕湖一圈，花瓣落在车筐里", {
@@ -47764,7 +47787,7 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
       seed: 203,
       tod: "dawn",
       weather: "clear",
-      laps: 2,
+      laps: 1,
       pts: [[240, -441], [413, -521], [584, -340], [647, -86], [493, 27], [332, 139], [251, 194], [80, 153], [20, 108], [-35, -13], [-112, -148], [22, -289], [134, -469]]
     }),
     T("spring-2", "灯笼夜巷", "石板路、月光和一路灯笼", {
@@ -47773,7 +47796,7 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
       tod: "night",
       weather: "clear",
       surface: "cobble",
-      laps: 2,
+      laps: 1,
       pts: [[198, -252], [197, -166], [188, -69], [218, 93], [23, 73], [-96, 194], [-195, 224], [-372, 66], [-209, -105], [-267, -232], [-223, -431], [-106, -309], [44, -422], [110, -318]]
     })
   ];
@@ -47797,7 +47820,7 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
   function goodRandom(fn, water, salt = Math.floor(Math.random() * 1e6)) {
     let best = null;
     for (let k = 0; k < 46; k++) {
-      const a = salt + k * 1.7, R = [0, 140, 260, 360][k % 4], pts = randomTrack(salt * 7 + k, { cx: Math.cos(a) * R, cz: Math.sin(a) * R, size: [220, 290, 360, 440, 500][k % 5] });
+      const a = salt + k * 1.7, R = [0, 140, 260, 360][k % 4], pts = randomTrack(salt * 7 + k, { cx: Math.cos(a) * R, cz: Math.sin(a) * R, size: [320, 380, 440, 500, 560][k % 5] });
       let wet = 0, shore = 0, n = 0, steep = 0, prev = null;
       pts.forEach((p, i) => {
         const q = pts[(i + 1) % pts.length];
@@ -47810,7 +47833,12 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
           prev = h2;
         }
       });
-      const s = (water ? 2 * Math.min(shore / n, 0.4) - 3.2 * Math.max(0, wet / n - 0.12) : 0) - steep / n * 0.12 + k * 0.37 % 1 * 0.15;
+      let L = 0;
+      pts.forEach((p, i) => {
+        const q = pts[(i + 1) % pts.length];
+        L += Math.hypot(q[0] - p[0], q[1] - p[1]);
+      });
+      const s = -Math.abs(L - 2300) / 2600 + (water ? 2 * Math.min(shore / n, 0.4) - 3.2 * Math.max(0, wet / n - 0.12) : 0) - steep / n * 0.12 + k * 0.37 % 1 * 0.15;
       if (!best || s > best.s) best = { s, pts };
     }
     return best.pts;
@@ -48687,9 +48715,9 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
       this.lat = gi.lat;
       this.onRoad = gi.on;
       this.surf = gi.surfKey;
-      if (gi.on && gi.rail) {
+      if (gi.rail) {
         const lim = gi.rail;
-        if (Math.abs(this.lat) > lim) {
+        if (Math.abs(this.lat) > lim && Math.abs(this.lat) < lim + 0.95) {
           const sd = Math.sign(this.lat), rX = -gi.tz * sd, rZ = gi.tx * sd, nv = this.vx * rX + this.vz * rZ, over = Math.abs(this.lat) - lim;
           this.x -= rX * over;
           this.z -= rZ * over;
@@ -48788,7 +48816,7 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
       const nx = this.x + this.vx * dt, nz = this.z + this.vz * dt;
       const gi = this.gi;
       W.ground(nx, nz, this.y + 0.35, gi);
-      if (!(gi.on && gi.rail && Math.abs(gi.lat) > gi.rail) && gi.gy - this.y < 0.5) {
+      if (!(gi.rail && Math.abs(gi.lat) > gi.rail && Math.abs(gi.lat) < gi.rail + 0.95) && gi.gy - this.y < 0.5) {
         this.x = nx;
         this.z = nz;
       } else W.ground(this.x, this.z, this.y + 0.35, gi);
@@ -49325,71 +49353,123 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
     /** 环绕检视（车库 / 拍照）：o = { yaw, pitch, dist, fov, tx, ty, tz } */
     orbitView(dt, o, ground) {
       this.t += dt;
-      const cp = Math.cos(o.pitch), x = o.tx + Math.sin(o.yaw) * cp * o.dist, z = o.tz + Math.cos(o.yaw) * cp * o.dist;
-      let y = o.ty + Math.sin(o.pitch) * o.dist;
+      const cp = Math.cos(o.pitch);
+      let x = o.tx + Math.sin(o.yaw) * cp * o.dist, z = o.tz + Math.cos(o.yaw) * cp * o.dist, y = o.ty + Math.sin(o.pitch) * o.dist, fv = o.fov || 34;
+      if (o.track && y < o.ty + 2.4) {
+        _d2.set(x, y, z);
+        this.corridor(o.track, _d2, o.ty - 0.9, o.keep ?? 1);
+        x = _d2.x;
+        z = _d2.z;
+        const d = Math.max(1.2, Math.hypot(x - o.tx, y - o.ty, z - o.tz));
+        fv = Math.min(74, 2 * Math.atan(Math.tan(fv * DEG / 2) * o.dist / d) / DEG);
+      }
       y = Math.max(y, ground(x, z) + 0.12);
       const f = this.init || o.hard ? 1 : 1 - Math.exp(-12 * dt);
       _d2.set(x, y, z);
       _l.set(o.tx, o.ty, o.tz);
       this.pos.lerp(_d2, f);
       this.look.lerp(_l, f);
-      if (o.shift) {
-        _f.subVectors(this.look, this.pos).normalize();
-        _h.set(-_f.z, 0, _f.x).normalize().multiplyScalar(o.shift * o.dist);
-      } else _h.set(0, 0, 0);
       const p = this.pos.clone(), l = this.look.clone();
-      this.pos.add(_h);
-      this.look.add(_h);
-      this._apply(dt, o.fov || 34, o.roll || 0, 0.06, 0);
+      if (o.bias) this._turn(o.bias, fv);
+      if (o.track) this.fov = fv;
+      this._apply(dt, fv, o.roll || 0, 0.06, 0);
       this.pos.copy(p);
       this.look.copy(l);
       this.init = false;
     }
-    /** 菜单巡游：在几个机位之间切换 */
-    cinematic(dt, r2, ground, track) {
-      const C = this.cine;
+    /** 原地转动镜头，让主体落在画面横向 bias 处（-1 左缘，1 右缘） */
+    _turn(bias, f) {
+      const a = bias * Math.atan(Math.tan(f * DEG / 2) * this.cam.aspect), dx = this.look.x - this.pos.x, dz = this.look.z - this.pos.z, cs = Math.cos(a), sn = Math.sin(a);
+      this.look.x = this.pos.x + dx * cs + dz * sn;
+      this.look.z = this.pos.z - dx * sn + dz * cs;
+    }
+    /** 把机位收进路面走廊：低机位一旦越过路肩，就会被护栏、观众和树挡住 */
+    corridor(track, p, y, k = 1) {
+      const o = track.locate(p.x, p.z, -1, this._co || (this._co = {}), y), lim = track.hw - 0.35, c = clamp2(o.lat, -lim, lim), d = (c - o.lat) * k;
+      if (d) {
+        p.x += -o.tz * d;
+        p.z += o.tx * d;
+      }
+      return p;
+    }
+    /** 菜单巡游：机位全部用赛道坐标描述（前后 ds、横向 lat、离地 h），画面始终通透 */
+    cinematic(dt, r2, ground, track, bias = 0) {
+      const C = this.cine, P2 = r2.pos, T2 = track, o = this._o || (this._o = {});
       C.t -= dt;
-      const s = r2.sim, P2 = r2.pos;
+      const me = T2.locate(P2.x, P2.z, this._hint ?? -1, this._m || (this._m = {}), P2.y);
+      this._hint = me.fi;
+      const lim = T2.hw - 0.4, S3 = (d) => T2.closed ? T2.wrapS(me.s + d) : clamp2(me.s + d, 0.5, T2.len - 0.5);
       if (C.t <= 0) {
-        C.i = (C.i + 1) % 6;
-        C.t = [8, 7.5, 7, 8, 7, 8][C.i];
+        C.i = C.n === void 0 ? 0 : (C.i + 1) % 7;
+        C.n = (C.n || 0) + 1;
+        C.t = C.d = [9, 7, 7.5, 7, 8, 7, 8][C.i];
         C.a = 0;
-        C.d = C.t;
         this.init = true;
+        C.sd = me.lat > 0 ? -1 : 1;
         if (C.i === 1 || C.i === 4) {
-          const o = track.pos(track.wrapS(s.s + 30), (C.i === 1 ? 1 : -1) * (track.hw + 1.7), {});
-          C.p = new Vector3(o.px, Math.max(o.py, ground(o.px, o.pz)) + (C.i === 1 ? 0.55 : 1.7), o.pz);
+          C.s = S3(C.i === 1 ? 30 : 34);
+          C.lat = C.sd * lim;
+          C.h = C.i === 1 ? 0.42 : 2.3;
         }
       }
       C.a += dt;
-      const u = C.a / C.d;
-      const yw = r2.yaw, orb = (a, D, h2, ly, f2, sh = 0) => {
-        const ax = -Math.sin(yw + a), az = -Math.cos(yw + a);
-        _d2.set(P2.x + ax * D, P2.y + h2, P2.z + az * D);
-        _d2.y = Math.max(_d2.y, ground(_d2.x, _d2.z) + 0.4);
-        _l.set(P2.x + -Math.cos(yw + a) * sh, P2.y + ly, P2.z + Math.sin(yw + a) * sh);
-        if (this.init) {
-          this.pos.copy(_d2);
-          this.look.copy(_l);
-        }
-        this.pos.lerp(_d2, 1 - Math.exp(-9 * dt));
-        this.look.lerp(_l, 1 - Math.exp(-12 * dt));
-        return f2;
-      };
-      let f = 40;
-      if (C.i === 0) f = orb(-0.75 - u * 0.35, 3.9, 0.95, 0.98, 38, 0.75);
-      else if (C.i === 1 || C.i === 4) {
-        this.pos.copy(C.p);
-        _l.set(P2.x, P2.y + 0.9, P2.z);
-        if (this.init) this.look.copy(_l);
-        this.look.lerp(_l, 1 - Math.exp(-10 * dt));
+      const u = C.a / C.d, e = u * u * (3 - 2 * u);
+      let ds, lat, h2, f, ly = 0.92, fix = false, size = 0;
+      if (C.i === 0) {
+        ds = lerp2(4.1, 3.3, e);
+        lat = me.lat + C.sd * lerp2(1.7, 2.5, e);
+        h2 = lerp2(0.85, 1.05, e);
+        size = 2.75;
+      } else if (C.i === 1 || C.i === 4) {
+        fix = true;
+        h2 = C.h;
+      } else if (C.i === 2) {
+        ds = lerp2(-0.7, 0.8, e);
+        lat = me.lat + (bias > 0 ? 1 : C.sd) * 2.9;
+        h2 = 0.5;
+        size = 2.5;
+        ly = 0.86;
+      } else if (C.i === 3) {
+        ds = lerp2(-5.4, -4.4, e);
+        lat = me.lat + C.sd * 1.1;
+        h2 = lerp2(2.3, 1.5, e);
+        f = 50;
+        ly = 1.05;
+      } else if (C.i === 5) {
+        ds = lerp2(3.2, 2.3, e);
+        lat = me.lat + (bias > 0 ? 1 : C.sd) * 1.5;
+        h2 = 1.5;
+        size = 1.7;
+        ly = 1.32;
+      } else {
+        ds = lerp2(-7, -13, e);
+        lat = 0;
+        h2 = lerp2(3.4, 9, e);
+        f = 46;
+        ly = 0.9;
+      }
+      T2.pos(fix ? C.s : S3(ds), fix ? C.lat : clamp2(lat, -lim, lim), o);
+      _d2.set(o.px, Math.max(o.py, ground(o.px, o.pz)) + h2, o.pz);
+      _l.set(P2.x, P2.y + ly, P2.z);
+      if (this.init) {
+        this.pos.copy(_d2);
+        this.look.copy(_l);
+      } else {
+        const k = 1 - Math.exp(-(fix ? 40 : 9) * dt);
+        this.pos.lerp(_d2, k);
+        this.look.lerp(_l, 1 - Math.exp(-14 * dt));
+      }
+      if (size) f = clamp2(2 * Math.atan(size / 2 / this.pos.distanceTo(this.look)) / DEG, 12, 64);
+      if (fix) {
         const d = this.pos.distanceTo(P2);
-        f = clamp2(2 * Math.atan(2.1 / d) / DEG, 13, 58);
-      } else if (C.i === 2) f = orb(-1.75 + u * 0.4, 3.6, 0.55, 0.85, 38, 0.5);
-      else if (C.i === 3) f = orb(Math.PI + 0.45 - u * 0.5, 5.6, 2.1, 1, 50, 0.6);
-      else f = orb(-2.3 + u * 1, 9 + u * 5, 3.5 + u * 5, 0.8, 44, 0.8);
+        f = clamp2(2 * Math.atan(2 / d) / DEG, 11, 56);
+        if ((T2.closed ? wrapAngle((C.s - me.s) / T2.len * TAU) : C.s - me.s) < -9 / T2.len * (T2.closed ? TAU : T2.len)) C.t = 0;
+      }
       this.fov = f;
-      this._apply(dt, f, 0, 0.15, 4e-3);
+      const keep = this.look.clone();
+      if (bias) this._turn(bias, f);
+      this._apply(dt, f, 0, 0.15, 3e-3);
+      this.look.copy(keep);
       this.init = false;
     }
   };
@@ -50365,6 +50445,10 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
             this._add(s, { ...p.cfg, name: p.name }, { id: p.id, slot: i, ai: p.ai });
           }
         });
+        this.ord = [...this.R];
+        this.ord.forEach((e, i) => {
+          e.pos = i + 1;
+        });
         this._net();
         return;
       }
@@ -50399,6 +50483,10 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
         this._add(s, cfg, { id: k + 1, slot: i, brain: new Brain(s, { level: this.mode === "demo" ? LEVELS[1] : LEVELS[o.level ?? 1], seed: 11 + k * 17, relax: this.mode === "demo" ? 1 : 0 }) });
         k++;
       }
+      this.ord = [...this.R].sort((a, b) => b.sim.prog - a.sim.prog);
+      this.ord.forEach((e, i) => {
+        e.pos = i + 1;
+      });
       if (this.mode === "free") this._me.auto = new Brain(this._me.sim, { level: LEVELS[1], seed: 9, relax: 1 });
     }
     /** 车库换装：重建自己的骑手模型 */
@@ -51033,11 +51121,11 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
         if (o.rel) {
           o.ry = o.ry === void 0 ? me.rider.yaw : o.ry + wrapAngle(me.rider.yaw - o.ry) * (1 - Math.exp(-3.5 * dt));
         }
-        this.rig.orbitView(dt, { ...o, yaw: o.yaw + (o.ry || 0), hard: o.rel, tx: p.x, ty: p.y + h2, tz: p.z }, g);
+        this.rig.orbitView(dt, { ...o, yaw: o.yaw + (o.ry || 0), hard: o.rel, tx: p.x, ty: p.y + h2, tz: p.z, track: o.rel ? this.w.track : null }, g);
         return;
       }
       if (this.mode === "demo") {
-        this.rig.cinematic(dt, me.rider, g, this.w.track);
+        this.rig.cinematic(dt, me.rider, g, this.w.track, this.app.ui?.sideBias?.() ?? 0);
         return;
       }
       if (this.phase === "intro" || this.phase === "wait") {
@@ -51045,7 +51133,7 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
         void T2;
         const u = this.phase === "wait" ? 0 : 1 - this.introT / (this.mode === "online" ? 1.2 : 4.2), s = me.rider.pos;
         const a = me.rider.yaw + 2.6 - u * 1.9, D = lerp2(17, 5, smooth(0, 1, u)), h2 = lerp2(7, 1.5, smooth(0, 1, u));
-        this.rig.orbitView(dt, { yaw: a + Math.PI, pitch: Math.asin(clamp2(h2 / D, 0, 0.9)), dist: D, fov: 46, tx: s.x, ty: s.y + 0.9, tz: s.z }, g);
+        this.rig.orbitView(dt, { yaw: a + Math.PI, pitch: Math.asin(clamp2(h2 / D, 0, 0.9)), dist: D, fov: 46, tx: s.x, ty: s.y + 0.9, tz: s.z, track: this.w.track, keep: smooth(0.45, 0.9, u) }, g);
         return;
       }
       if (inp.drag.on) {
@@ -51062,7 +51150,7 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
       if (this.phase === "done") {
         const u = this.doneT = (this.doneT || 0) + dt;
         const s = me.rider.pos;
-        this.rig.orbitView(dt, { yaw: me.rider.yaw + Math.PI + 0.5 + u * 0.22, pitch: 0.1, dist: 3.6, fov: 42, tx: s.x, ty: s.y + 0.95, tz: s.z }, g);
+        this.rig.orbitView(dt, { yaw: me.rider.yaw + Math.PI + 0.5 + u * 0.22, pitch: 0.1, dist: 3.6, fov: 42, bias: this.app.ui?.sideBias?.() ?? 0, tx: s.x, ty: s.y + 0.95, tz: s.z, track: this.w.track }, g);
         return;
       }
       this.rig.update(dt, me.rider, g, { lookBack: cmd?.back });
@@ -52382,7 +52470,7 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
         this._tx(E.time, `明信片 ${q.cards}/${S3.cards?.length || 0}`);
         this._tx(E.gap, `${(s.stats.dist / 1e3).toFixed(2)} km${S3.auto ? "，自动骑行" : ""}`);
       } else {
-        this._tx(E.lap, S3.laps > 1 ? `第 ${Math.min(me.lap + 1, S3.laps)}/${S3.laps} 圈` : T2.closed ? "单圈" : `剩余 ${(Math.max(0, S3.total - s.prog) / 1e3).toFixed(2)} km`);
+        this._tx(E.lap, S3.laps > 1 ? `第 ${Math.min(me.lap + 1, S3.laps)}/${S3.laps} 圈` : `剩余 ${(Math.max(0, S3.total - s.prog) / 1e3).toFixed(2)} km`);
         this._tx(E.time, fmtTime(me.fin || S3.race, 1));
         if (S3.gap !== void 0 && S3.ghost) {
           this._tx(E.gap, `${S3.gap >= 0 ? "+" : "−"}${Math.abs(S3.gap).toFixed(1)} 秒`);
@@ -53477,7 +53565,7 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
   // src/ui/screens.js
   var css = (c) => `rgb(${c.map((v) => Math.round(255 * Math.pow(clamp2(v, 0, 1), 1 / 2.2))).join()})`;
   var km = (m) => m < 995 ? `${Math.round(m)} m` : `${(m / 1e3).toFixed(m < 9950 ? 2 : 1)} km`;
-  var cap = (o) => Object.entries(o).map(([k, v]) => [k, v.name, k]);
+  var cap = (o) => Object.entries(o).map(([k, v]) => [k, v.name]);
   var infos = /* @__PURE__ */ new Map();
   function info(def) {
     const k = store.key(def, 0);
@@ -53580,6 +53668,17 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
     }
     hide() {
       this.show(null, null, "");
+    }
+    /** 菜单遮住的一侧：返回主体应偏移的比例（1 = 半个画面宽），正值向右 */
+    sideBias() {
+      const k = this.key;
+      if (innerWidth < 860) return 0;
+      if (k === "home") return 0.4;
+      if (/^(setup|album|online|lobby|settings|garage|results)$/.test(k)) {
+        const s = this.el.querySelector(".sheet");
+        if (s) return -Math.min(0.62, s.offsetWidth / innerWidth);
+      }
+      return 0;
     }
     toast(t, bad) {
       const n = h(bad ? "p.bad" : "p", t);
@@ -53794,10 +53893,10 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
         add(o, [row("时段", seg(cap(TOD), opt.tod, (v) => {
           opt.tod = v;
           if (L.sub === "trial" && race) rec();
-        }, { icon: 1, label: "时段" })), row("天气", seg(cap(WEATHER), opt.weather, (v) => {
+        }, { label: "时段" })), row("天气", seg(cap(WEATHER), opt.weather, (v) => {
           opt.weather = v;
           if (L.sub === "trial" && race) rec();
-        }, { icon: 1, label: "天气" }))]);
+        }, { label: "天气" }))]);
         const rb = h("div.rec");
         const rec = () => {
           clear(rb);
@@ -54026,9 +54125,14 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
       };
       const medal = ["", "金牌", "银牌", "铜牌"][R.medal || 0];
       const title = trial ? fmtTime(me.t, 2) : me.pos === 1 ? "冠军！" : `第 ${me.pos} 名`;
-      const sub = trial ? [R.record ? R.delta ? `刷新纪录，快了 ${(-R.delta).toFixed(2)} 秒` : "第一次留下纪录" : `比纪录慢 ${R.delta.toFixed(2)} 秒`, medal ? h(`em.m${R.medal}`, medal) : null] : `用时 ${fmtTime(me.t, 2)}`;
-      const el = h("div.scr.sheet.results", h("header.rh", h("h2", title), h("p", sub)), trial ? null : list, h("dl.stats", me.best && S3.laps > 1 ? h("div", h("dt", "最快圈"), h("dd", fmtTime(me.best, 2))) : null, h("div", h("dt", "最高时速"), h("dd", `${Math.round(me.top * 3.6)} km/h`)), h("div", h("dt", "最长滞空"), h("dd", `${me.air.toFixed(1)} 秒`)), h("div", h("dt", "吃到小鱼"), h("dd", `${me.fish} 条`)), h("div", h("dt", "摔车"), h("dd", `${me.crash} 次`))), h("div.acts", h("button.btn.ghost", { type: "button", onclick: () => net ? a.leaveNet() : a.go("home") }, icon("home", 20), net ? "离开房间" : "回首页"), net ? null : h("button.btn", { type: "button", onclick: () => a.go("setup", { mode: "race" }) }, "换条路线"), h("button.btn.pri.big", { type: "button", onclick: () => net ? a.backToLobby() : a.again() }, icon("retry", 22), net ? "回到房间" : "再来一局")));
+      const sub = trial ? [R.record ? R.delta ? `刷新纪录，快了 ${(-R.delta).toFixed(2)} 秒` : "第一次留下纪录" : R.delta < 5e-3 ? "追平纪录" : `比纪录慢 ${R.delta.toFixed(2)} 秒`, medal ? h(`em.m${R.medal}`, medal) : null] : `用时 ${fmtTime(me.t, 2)}`;
+      const el = h("div.scr.sheet.results", h("header.rh", h("h2", title), h("p", sub)), list, h("dl.stats", me.best && S3.laps > 1 ? h("div", h("dt", "最快圈"), h("dd", fmtTime(me.best, 2))) : null, h("div", h("dt", "最高时速"), h("dd", `${Math.round(me.top * 3.6)} km/h`)), h("div", h("dt", "最长滞空"), h("dd", `${me.air.toFixed(1)} 秒`)), h("div", h("dt", "吃到小鱼"), h("dd", `${me.fish} 条`)), h("div", h("dt", "摔车"), h("dd", `${me.crash} 次`))), h("div.acts", h("button.btn.ghost", { type: "button", onclick: () => net ? a.leaveNet() : a.go("home") }, icon("home", 20), net ? "离开房间" : "回首页"), net ? null : h("button.btn", { type: "button", onclick: () => a.go("setup", { mode: "race" }) }, "换条路线"), h("button.btn.pri.big", { type: "button", onclick: () => net ? a.backToLobby() : a.again() }, icon("retry", 22), net ? "回到房间" : "再来一局")));
       this.show(el, null, "results");
+      if (trial) {
+        const m = S3.medals || [], g = S3.o.ghost;
+        const L = [["金牌", m[0], "m1"], ["银牌", m[1], "m2"], ["铜牌", m[2], "m3"], g ? ["之前的纪录", g.t, ""] : null, ["这一次", me.t, "me"]].filter(Boolean).sort((a2, b) => a2[1] - b[1] || (a2[2] === "me" ? -1 : 1));
+        L.forEach(([n, t, c]) => list.append(h(`li${c === "me" ? ".me" : ""}`, h(`i.md${c && c !== "me" ? `.${c}` : ""}`), h("span", n), h("time", fmtTime(t, 2)))));
+      }
       if (!trial) {
         paint();
         clearInterval(this.rt);
@@ -54121,7 +54225,7 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
         a.post.dof.on = v > 0.02;
       }, { min: 0, max: 1.4, label: "景深" })), row("倾斜", slider(0, (v) => {
         o.roll = v;
-      }, { min: -0.6, max: 0.6, label: "倾斜" })), row("时段", seg(cap(TOD), S3.w.tod, (v) => a.atmosphere(v, S3.w.weather), { icon: 1, label: "时段" })), row("天气", seg(cap(WEATHER), S3.w.weather, (v) => a.atmosphere(S3.w.tod, v), { icon: 1, label: "天气" })), h("button.btn.pri", { type: "button", onclick: () => a.shoot() }, icon("camera", 22), "拍下")), h("p.tip", "拖动旋转，滚轮拉近"));
+      }, { min: -0.6, max: 0.6, label: "倾斜" })), row("时段", seg(cap(TOD), S3.w.tod, (v) => a.atmosphere(v, S3.w.weather), { label: "时段" })), row("天气", seg(cap(WEATHER), S3.w.weather, (v) => a.atmosphere(S3.w.tod, v), { label: "天气" })), h("button.btn.pri", { type: "button", onclick: () => a.shoot() }, icon("camera", 22), "拍下")), h("p.tip", "拖动旋转，滚轮拉近"));
       this.show(hidden, () => a.endPhoto(), "photo");
     }
     /** 明信片动画 */
@@ -54191,7 +54295,7 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
   };
 
   // src/ui/editor.js
-  var cap2 = (o) => Object.entries(o).map(([k, v]) => [k, v.name, k]);
+  var cap2 = (o) => Object.entries(o).map(([k, v]) => [k, v.name]);
   var SW = { coast: ["#e6d9b0", "#9fbf7c", "#3f93a8"], alpine: ["#f2f5f7", "#6f9f78", "#3b86a8"], autumn: ["#e8c07a", "#c9713c", "#5a8c9c"], desert: ["#ecc79a", "#c9764c", "#a4523a"], spring: ["#f3c6cf", "#a9cf94", "#7fb4c0"] };
   var Editor = class {
     constructor(app, o = {}) {
@@ -54293,8 +54397,8 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
         bio.append(e);
       });
       this.bio = bio;
-      this.sTod = seg(cap2(TOD), d.tod, (v) => upd("tod", v), { icon: 1, label: "时段" });
-      this.sW = seg(cap2(WEATHER), d.weather, (v) => upd("weather", v), { icon: 1, label: "天气" });
+      this.sTod = seg(cap2(TOD), d.tod, (v) => upd("tod", v), { label: "时段" });
+      this.sW = seg(cap2(WEATHER), d.weather, (v) => upd("weather", v), { label: "天气" });
       this.sSu = seg(Object.entries(SURFACES).map(([k, v]) => [k, v.name]), d.surface, (v) => upd("surface", v), { label: "路面" });
       this.sWd = slider(d.width, (v) => {
         d.width = v;
@@ -54305,7 +54409,10 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
       }, { min: 5, max: 12, step: 0.5, label: "路宽" });
       const wv = h("output", `${d.width.toFixed(1)} m`);
       this.wv = wv;
-      this.sL = step(d.laps, 1, 9, (v) => upd("laps", v), " 圈");
+      this.sL = step(d.laps, 1, 9, (v) => {
+        this.lapSet = true;
+        upd("laps", v);
+      }, " 圈");
       this.sR = toggle(d.ramps, (v) => upd("ramps", v), "跳台");
       this.el = h(
         "div.scr.editor",
@@ -54336,12 +54443,10 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
             d.seed = Math.floor(Math.random() * 65e3) + 1;
             this._terrain();
             this.changed();
-          } }, icon("dice", 20), "换一片地形"), this.stats, this.warn, h("h3", "海拔", h("button.lk", { type: "button", onclick: () => {
-            if (d.elev) {
-              this.push();
-              d.elev = null;
-              this.changed();
-            }
+          } }, icon("dice", 20), "换一片地形"), this.stats, this.warn, h("h3", "海拔", this.lk = h("button.lk", { type: "button", hidden: true, onclick: () => {
+            this.push();
+            d.elev = null;
+            this.changed();
           } }, "恢复自然起伏")), this.pf, h("p.note", "拖动圆点抬高或压低路面，离地太高会自动架桥。"), h("h3", "环境"), row("时段", this.sTod), row("天气", this.sW), h("h3", "路面"), row("材质", this.sSu), row("路宽", h("div.wsl", this.sWd, wv)), row("圈数", this.sL), row("跳台", this.sR, "平直路段自动摆放")),
           h("div.acts", h("button.btn.ghost", { type: "button", title: "复制分享码", onclick: () => this.ok() && ui.share(this.named()) }, icon("copy", 20), "分享"), h("button.btn", { type: "button", onclick: () => this.save() }, icon("save", 20), "保存"), h("button.btn.pri", { type: "button", onclick: () => this.ride() }, icon("bike", 22), "试骑"))
         )
@@ -54684,14 +54789,15 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
       this.def.pts = r2.pts;
       this.def.closed = r2.closed;
       this.def.elev = null;
-      if (!r2.closed) {
-        this.def.laps = 1;
-        this.sL.set(1);
-      } else if (this.def.laps < 2) {
-        this.def.laps = 2;
-        this.sL.set(2);
-      }
       this.changed();
+      this._laps();
+    }
+    /** 按长度给一个大约四分钟的圈数；手动改过就不再动 */
+    _laps() {
+      if (this.lapSet || !this.st) return;
+      const n = this.def.closed ? clamp2(Math.round(230 / this.st.time), 1, 6) : 1;
+      this.def.laps = n;
+      this.sL.set(n);
     }
     random() {
       this.push();
@@ -54701,6 +54807,7 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
       this.def.elev = null;
       this.fitView();
       this.changed();
+      this._laps();
     }
     // ---------- 计算 ----------
     changed(live) {
@@ -54708,6 +54815,7 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
       this.b.undo.disabled = !this.hist.length;
       this.b.redo.disabled = !this.fut.length;
       this.b.loop.classList.toggle("on", this.def.closed && this.def.pts.length > 2);
+      this.lk.hidden = !this.def.elev;
       this.line = this.def.pts.length > 1 ? centerline(this.def.pts, this.def.closed, 5).pts : null;
       if (live && this.cost > 45) {
         this.draw();
@@ -55249,8 +55357,8 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
       if (s === "home") u.home();
       else if (s === "setup") u.setup(o);
       else if (s === "garage") {
-        this._garage(true);
         u.garage();
+        this._garage(true);
       } else if (s === "online") u.online(o);
       else if (s === "editor") {
         this.editor?.close();
@@ -55280,7 +55388,7 @@ varying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, u
       const S3 = this.session;
       if (!S3?.garage) return;
       const wide = innerWidth > 860;
-      S3.orbit.shift = wide ? 0.62 * Math.tan(S3.orbit.fov * Math.PI / 360) * this.aspect * Math.min(1, 430 / innerWidth * 1.9) : 0;
+      S3.orbit.bias = this.ui.sideBias();
       S3.orbit.h = wide ? 0.82 : 0.28;
       S3.orbit.fov = wide ? 34 : 46;
     }
