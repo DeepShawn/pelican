@@ -1,10 +1,14 @@
 // 骑行物理：功率 - 阻力模型 + 侧倾转向 + 摩擦圆。纯数据，不依赖渲染，玩家 / AI / 幽灵共用。
 // 约定：yaw 正为左转；k、lat、steer 正为右；lean 正为向右倾。
 import { clamp, lerp, damp, sat, smooth, wrapAngle, TAU } from '../core/math.js';
-import { BIKES } from '../entities/bike.js';
+import { BIKES, GEO } from '../entities/bike.js';
 
 export const G9 = 9.81;
 const MASS = 84;
+const EARTH_RADIUS = 6371000;
+// 高海拔的简化大气模型，海平面密度 1.2 kg/m³，标高 8.5 km。
+export const gravityAt = (h) => G9 / (1 + Math.max(0, h) / EARTH_RADIUS) ** 2;
+export const densityAt = (h) => 1.2 * Math.exp(-Math.max(0, h) / 8500);
 export const TUNE = {
   power: 372,
   sprint: 990,
@@ -17,7 +21,14 @@ export const TUNE = {
   regen: 8.5,
   flapCost: 7,
   flap: 2.5,
+  flapPeriod: 0.22,
 };
+
+// 地面斜率沿行进方向投影。横坡、跳台和路外地形沿用当地表面法线。
+export function slopeAt(g, fx, fz) {
+  const correction = g.on ? (g.roadGrade - g.grade) * (g.tx * fx + g.tz * fz) : 0;
+  return g.gx * fx + g.gz * fz + correction;
+}
 
 export class Sim {
   constructor(world, o = {}) {
@@ -38,6 +49,7 @@ export class Sim {
       u: 0,
       w: 0,
       v: 0,
+      slopeScale: 1,
       lean: 0,
       leanV: 0,
       st: 0,
@@ -52,6 +64,7 @@ export class Sim {
       airT: 0,
       flaps: 0,
       flapT: 0,
+      flapQueue: 0,
       open: 0,
       sprinting: false,
       braking: 0,
@@ -79,6 +92,7 @@ export class Sim {
       spin: 0,
       blown: 0,
       accel: 0,
+      speedRate: 0,
       latA: 0,
       thr: 0,
       wrong: 0,
@@ -100,6 +114,9 @@ export class Sim {
   emit(type, d) {
     if (this.events.length < 40) this.events.push({ type, ...d });
   }
+  get altitude() {
+    return this.y + (this.gi.altitude - this.gi.y);
+  }
   /** 放到赛道 s 处 */
   place(s, lat = 0, v = 0) {
     const t = this.world.track,
@@ -114,10 +131,13 @@ export class Sim {
     this.u = v;
     this.w = 0;
     this.v = v;
+    this.speedRate = 0;
     this.lean = this.leanV = this.st = this.yr = this.steerVis = 0;
     this.slip = this.wrong = this.cut = this.open = this.rampT = this.flapT = this.hopT = 0;
     this.air = false;
     this.airT = 0;
+    this.flaps = this.flapQueue = 0;
+    this.repeatFlap = false;
     this.crash = 0;
     this.crashKind = '';
     this.spin = 0;
@@ -132,6 +152,10 @@ export class Sim {
     this.lat = lat;
     this.lastS = this.s;
     this.pitch = Math.atan(this.gi.gx * o.tx + this.gi.gz * o.tz);
+    this.slopeScale = Math.hypot(1, slopeAt(this.gi, o.tx, o.tz));
+    this.vx /= this.slopeScale;
+    this.vz /= this.slopeScale;
+    this.vy = this.gi.gx * this.vx + this.gi.gz * this.vz;
     this.safeS = this.s;
     this.offT = 0;
   }
@@ -170,6 +194,15 @@ export class Sim {
   }
 
   step(dt, inp) {
+    // 高空速降时也要逐段检测窄护栏、桥头和地面。每小步最多前进约半米。
+    const steps = Math.min(32, Math.ceil((Math.hypot(this.vx, this.vz) * dt) / 0.5));
+    if (steps > 1) {
+      const held = inp.jump ? { ...inp, jump: false } : inp;
+      for (let i = 0; i < steps; i++) this._integrate(dt / steps, i ? held : inp);
+    } else this._integrate(dt, inp);
+  }
+
+  _integrate(dt, inp) {
     const W = this.world,
       B = this.bike,
       gi = this.gi,
@@ -183,17 +216,24 @@ export class Sim {
     this.oz = this.z;
     this.oyaw = this.yaw;
     if (this.crash > 0) return this._crashStep(dt);
+    const initialSpeed = this.v;
+    const altitude = this.altitude;
+    const gravity = gravityAt(altitude);
+    const offset = gi.altitude - gi.y;
+    const previousFi = gi.fi;
     const fx = -Math.sin(this.yaw),
       fz = -Math.cos(this.yaw),
       rx = -fz,
       rz = fx;
-    let u = this.vx * fx + this.vz * fz,
-      w = this.vx * rx + this.vz * rz;
+    // vx/vz 是地图平面的速度，驱动力、风阻与滚阻使用沿路面速度。
+    let u = (this.vx * fx + this.vz * fz) * this.slopeScale,
+      w = (this.vx * rx + this.vz * rz) * this.slopeScale;
     const v = Math.hypot(u, w);
     const S = gi.surface || W.surf.asphalt;
     const wet = gi.tunnel ? 0 : W.wet;
     // ---------- 纵向 ----------
-    const grade = gi.gx !== undefined && !this.air ? gi.gx * fx + gi.gz * fz : 0;
+    const grade = this.air ? 0 : slopeAt(gi, fx, fz);
+    const scale = Math.hypot(1, grade);
     let thr = clamp(inp.throttle || 0, 0, 1);
     const brk = clamp(inp.brake || 0, 0, 1);
     this.thr = thr;
@@ -202,7 +242,7 @@ export class Sim {
     const spr = !!inp.sprint && !this.tired && thr > 0.1 && !this.air && this.stamina > 0;
     this.sprinting = spr;
     // 跟在别人身后省力，体力恢复更快
-    const rest = T.regen * (1 + 0.8 * this.draft);
+    const rest = this.air ? 0 : T.regen * (1 + 0.8 * this.draft);
     this.stamina = clamp(
       this.stamina + dt * (spr ? -T.sprintCost : thr > 0 ? rest * (1 - 0.5 * sat(grade * 9)) : rest * 1.7),
       0,
@@ -218,15 +258,23 @@ export class Sim {
     if (!this.air) F = Math.min(P / Math.max(v, 2.3), 300 * thr * (spr ? 1.35 : 1));
     if (this.boost > 0) F += 330 * sat(this.boost * 3);
     const cda = lerp(T.cda, T.tuckCda, this.tuck) * B.cda * (1 - 0.4 * this.draft) + this.open * 0.16;
-    F -= 0.6 * cda * u * Math.abs(u);
+    // 阻力方向与速度相反，腾空时同样作用于下落分量。
+    const drag = 0.5 * densityAt(altitude) * cda * (this.air ? Math.hypot(v, this.vy) : v);
+    F -= drag * u;
+    if (this.air) {
+      this.vy *= 1 - (drag / MASS) * dt;
+      w *= 1 - (drag / MASS) * dt;
+    }
     if (this.afloat) F -= 3.2 * u * Math.abs(u);
     const roll = this.air ? 0 : S.off ? lerp(S.roll, 0.012, 0.0) * B.off : S.roll * B.roll;
-    F -= MASS * G9 * roll * Math.sign(u) * sat(Math.abs(u) * 2);
-    if (!this.air) F -= (MASS * G9 * grade) / Math.sqrt(1 + grade * grade);
+    F -= (MASS * gravity * roll * Math.sign(u) * sat(Math.abs(u) * 2)) / scale;
+    const downhill = -gravity * (grade / scale);
+    F += MASS * downhill;
     const mu = S.mu * B.mu * (1 - 0.2 * wet) * (this.boost > 0 ? 1.06 : 1);
     let aL = F / MASS;
     let brA = 0;
-    if (!this.air && brk > 0) brA = brk * T.brake * mu * G9;
+    // 极陡的自定义坡也能刹停，附加制动力仅用于抵消超出制动余量的重力。
+    if (!this.air && brk > 0) brA = brk * Math.max(T.brake * mu * G9, Math.abs(downhill) + 1.5);
     const du = aL * dt,
       u0 = u;
     u += du;
@@ -253,7 +301,7 @@ export class Sim {
     this.lean = clamp(this.lean, -1.05, 1.05);
     const mx = smooth(2.2, 4.2, vA);
     const k = lerp(kT, (Math.tan(this.lean) * G9) / (vA * vA), mx);
-    const yr = this.air ? this.yr * (1 - dt * 0.6) + this.st * -0.5 * dt : -u * k;
+    const yr = this.air ? this.yr * (1 - dt * 0.6) + this.st * -0.5 * dt : (-u * k) / scale;
     this.yr = yr;
     if (this.spin) this.spin = Math.abs(this.spin) < 0.05 ? 0 : damp(this.spin, 0, 2.5, dt);
     const dy = (yr + this.spin) * dt;
@@ -281,8 +329,9 @@ export class Sim {
     if (!this.air && sl > 0.75 && v > 7.5) this.doCrash('slide', Math.sign(w) || 1);
     const nfx = -Math.sin(this.yaw),
       nfz = -Math.cos(this.yaw);
-    this.vx = nfx * u - nfz * w;
-    this.vz = nfz * u + nfx * w;
+    this.slopeScale = scale;
+    this.vx = (nfx * u - nfz * w) / scale;
+    this.vz = (nfz * u + nfx * w) / scale;
     this.accel = damp(this.accel, (u - u0) / dt, 8, dt);
     this.u = u;
     this.w = w;
@@ -297,24 +346,32 @@ export class Sim {
     let gy = gi.gy;
     const step = gy - py;
     const gv = gi.gx * this.vx + gi.gz * this.vz;
+    // 飞行速度以实际海拔为准。位移回写场景时，扣除沿赛道前进造成的竖向缩尺变化。
+    const metricVY = slopeAt(gi, this.vx, this.vz);
+    const offsetChange = W.track.altitude && Math.abs(gi.fi - previousFi) < 2 ? gi.altitude - gi.y - offset : 0;
     if (!this.air) {
       if (gi.wall && step > 0.42) {
         this._bounce(px, pz);
       } else {
-        const fall = py + this.vy * dt - 0.5 * G9 * dt * dt;
-        if (inp.jump && this.hopT <= 0 && this.v > 0.5) {
+        const fall = py + this.vy * dt - 0.5 * gravity * dt * dt;
+        if (inp.jump && this.hopT <= 0) {
           this.air = true;
           this.airT = 0;
           this.flaps = 0;
-          this.vy = Math.max(0, gv) + T.hop;
-          this.y = py + this.vy * dt;
+          this.flapQueue = 0;
+          this.repeatFlap = false;
+          this.vy = metricVY + T.hop;
+          this.y = gy + T.hop * dt;
           this.hopT = 0.35;
           this.emit('hop');
         } else if (fall > gy + 0.035 && this.v > 4.5 && (gi.drop || this.vy - gv > 0.9)) {
           this.air = true;
           this.airT = 0;
           this.flaps = 0;
+          this.flapQueue = 0;
+          this.repeatFlap = false;
           this.y = fall;
+          this.vy += metricVY - gv;
           this.emit('takeoff', { v: this.v, ramp: this.rampT > 0 });
         } else {
           const dv = gv - this.vy;
@@ -327,26 +384,41 @@ export class Sim {
     } else {
       this.airT += dt;
       this.stats.air = Math.max(this.stats.air, this.airT);
-      if (inp.jump && this.airT > 0.12 && this.flaps < 4 && this.stamina > T.flapCost) {
+      // 起跳后按住可滑翔，空中再按可单拍或按住连拍。缓存提前的输入，避免吞掉快速连按。
+      if (inp.jump) {
+        this.flapQueue = Math.min(this.flapQueue + 1, 3);
+        this.repeatFlap = true;
+      }
+      if (!inp.hold) this.repeatFlap = false;
+      if ((this.flapQueue || this.repeatFlap) && this.airT >= 0.075 && !this.flapT && this.stamina >= T.flapCost) {
+        if (this.flapQueue) this.flapQueue--;
         this.flaps++;
         this.stamina -= T.flapCost;
-        this.vy = Math.max(this.vy, -1.5) + T.flap * (1 - this.flaps * 0.14);
-        this.flapT = 0.42;
+        this.vy += Math.min(T.flap, Math.max(0, 5 - this.vy));
+        this.flapT = T.flapPeriod;
         this.emit('flap');
       }
       const hold = inp.hold && this.airT > 0.1;
-      const lift = hold ? Math.min(0.055 * this.v * this.v, G9 * (this.vy < 0 ? 0.7 : 0.3)) : 0;
+      const lift = hold ? Math.min(0.055 * this.v * this.v, gravity * (this.vy < 0 ? 0.7 : 0.3)) : 0;
       this.open = damp(this.open, hold || this.flapT > 0 ? 1 : 0, 9, dt);
-      this.vy += (lift - G9) * dt;
-      this.y += this.vy * dt;
+      this.vy += (lift - gravity) * dt;
+      this.y += this.vy * dt - offsetChange;
       if (this.y <= gy) {
-        const im = this.vy - gv;
+        const landingGrade = slopeAt(gi, nfx, nfz);
+        const im = (this.vy - metricVY) / Math.hypot(1, landingGrade);
         if (gi.wall && gy - py > 0.6) {
           this._bounce(px, pz);
           this.y = Math.max(this.y, py - 0.2);
         } else {
           this.y = gy;
           this.air = false;
+          this.flapT = this.flapQueue = 0;
+          this.slopeScale = Math.hypot(1, landingGrade);
+          // 在坡面切线方向保留落地动量。直接把空中水平速度当作投影会凭空加速。
+          const along = (this.vx * nfx + this.vz * nfz) / this.slopeScale + this.vy * (landingGrade / this.slopeScale);
+          const lateral = this.vz * nfx - this.vx * nfz;
+          this.vx = (nfx * along - nfz * lateral) / this.slopeScale;
+          this.vz = (nfz * along + nfx * lateral) / this.slopeScale;
           this.vy = gv;
           this.emit('land', { im: -im, t: this.airT });
           const k2 = 1 - clamp((-im - 4) * 0.02, 0, 0.2);
@@ -359,35 +431,46 @@ export class Sim {
     }
     if (!this.air) this.open = damp(this.open, 0, 7, dt);
     // ---------- 护栏 / 障碍 / 水 ----------
-    if (gi.rail && Math.abs(gi.lat) > gi.rail) this._rail(px, pz);
-    if (gi.tunnel && this.air) {
-      // 留出车身、头部与扑翼的净空。
-      const ceiling = gi.gy + 2.8;
+    if (gi.rail) this._rail(px, pz);
+    if (this.air) {
+      const ceiling = W.ceiling(this.x, this.z, gi);
       if (this.y > ceiling) {
         this.y = ceiling;
         this.vy = Math.min(0, this.vy);
       }
     }
-    if (!this.air || this.y - gy < 1.2) {
-      const h = W.hit(this.x, this.z, 0.24, this.y);
-      if (h) {
-        let nx = this.x - h.x,
-          nz = this.z - h.z;
-        const l = Math.hypot(nx, nz) || 1;
-        nx /= l;
-        nz /= l;
+    // 车体用连接前后轮心的胶囊体。先以外接圆查询，再沿轴距找最近点。
+    // 空中的障碍高度由 World.hit 检查，腾空后仍会碰到树干和房屋。
+    const h = W.hit(this.x, this.z, GEO.R - GEO.front.z, this.y);
+    if (h) {
+      const fx = -Math.sin(this.yaw),
+        fz = -Math.cos(this.yaw);
+      const along = clamp((h.x - this.x) * fx + (h.z - this.z) * fz, -GEO.rear.z, -GEO.front.z);
+      const dx = this.x + fx * along - h.x,
+        dz = this.z + fz * along - h.z;
+      const distance = Math.hypot(dx, dz),
+        depth = h.R + GEO.R - distance;
+      if (depth > 0) {
+        const nx = distance ? dx / distance : -fx,
+          nz = distance ? dz / distance : -fz;
         const nv = -(this.vx * nx + this.vz * nz);
-        const R = h.R + 0.24;
-        this.x = h.x + nx * R;
-        this.z = h.z + nz * R;
+        this.x += nx * depth;
+        this.z += nz * depth;
         if (nv > 0) {
           if (nv > 5.2) this.doCrash('hit', 1);
           this.vx += nx * nv * 1.35;
           this.vz += nz * nv * 1.35;
           this.emit('bonk', { nv });
         }
+        W.ground(this.x, this.z, this.y + 0.35, gi);
+        this.y = this.air ? Math.max(this.y, gi.gy) : gi.gy;
+        if (gi.rail) this._rail(px, pz);
       }
     }
+    // 起飞、着地和碰撞都会改变速度，仪表、车轮与统计只读取最终状态。
+    if (this.air) this.slopeScale = 1;
+    this.syncSpeed();
+    this.speedRate = (this.v - initialSpeed) / dt;
     this.s = gi.s;
     this.lat = gi.lat;
     this.onRoad = gi.on;
@@ -405,7 +488,7 @@ export class Sim {
       cad = thr > 0.05 && !this.air ? Math.min(this.v / dev + (spr ? 0.45 : 0), 2.3) * TAU : 0;
     this.cadence = damp(this.cadence, cad, thr > 0.05 ? 7 : 5, dt);
     this.crank += this.cadence * dt;
-    this.wheel += (u * dt) / 0.3;
+    this.wheel += (this.u * dt) / GEO.R;
     const rb = this.air ? 0 : S.bump * (S.off ? B.off : 1) * sat(this.v / 9);
     this.bump = damp(this.bump, rb, 10, dt);
     this.effort = spr ? 1 : thr * lerp(0.35, 0.75, sat(grade * 9));
@@ -432,6 +515,13 @@ export class Sim {
     const dir = nfx * gi.tx + nfz * gi.tz;
     this.wrong = dir < -0.35 && this.v > 2.5 && near ? this.wrong + dt : 0;
   }
+  syncSpeed() {
+    const fx = -Math.sin(this.yaw),
+      fz = -Math.cos(this.yaw);
+    this.v = this.air ? Math.hypot(this.vx, this.vy, this.vz) : Math.hypot(this.vx, this.vz) * this.slopeScale;
+    this.u = (this.vx * fx + this.vz * fz) * this.slopeScale;
+    this.w = (this.vz * fx - this.vx * fz) * this.slopeScale;
+  }
   _rail(px, pz) {
     const g = this.gi,
       sd = Math.sign(g.lat);
@@ -440,7 +530,10 @@ export class Sim {
       rz = g.tx * sd;
     const prev = (px - g.x) * rx + (pz - g.z) * rz;
     const side = prev > g.rail + 0.24 ? -1 : 1;
-    const depth = side > 0 ? Math.abs(g.lat) - g.rail : g.rail + 0.48 - Math.abs(g.lat);
+    // 车轴前伸 0.5 m，轮胎半径 0.3 m。斜撞时在前轮穿过栏杆之前解碰撞。
+    const across = Math.abs(Math.sin(this.yaw) * rx + Math.cos(this.yaw) * rz);
+    const margin = Math.max(0.08, (GEO.R - GEO.front.z) * across - 0.15, 0.65 * Math.abs(Math.sin(this.lean)), this.open * 1.05);
+    const depth = (side > 0 ? Math.abs(g.lat) - g.rail : g.rail + 0.48 - Math.abs(g.lat)) + margin;
     if (depth <= 0) return;
     const nx = rx * side,
       nz = rz * side;
@@ -570,10 +663,12 @@ export function interact(list, dt) {
         if (ma) {
           a.vx += nx * rv * 0.75 * ma;
           a.vz += nz * rv * 0.75 * ma;
+          a.syncSpeed();
         }
         if (mb) {
           b.vx -= nx * rv * 0.75 * mb;
           b.vz -= nz * rv * 0.75 * mb;
+          b.syncSpeed();
         }
         if (im > 0.35) {
           a.emit('bump', { im });

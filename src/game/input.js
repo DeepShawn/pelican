@@ -5,6 +5,7 @@ export class Input {
   constructor(el) {
     this.keys = new Set();
     this.hit = new Set();
+    this.jumpPresses = 0;
     this.el = el;
     this.touch = { steer: 0, thr: 0, brk: 0, sprint: 0, jump: 0, hold: 0, active: false };
     this.pad = null;
@@ -17,6 +18,7 @@ export class Input {
     addEventListener('keydown', (e) => {
       if (typing(e)) return;
       if (!e.repeat) {
+        if (e.code === 'Space') this.jumpPresses++;
         this.hit.add(e.code);
         this.onKey?.(e);
       }
@@ -27,6 +29,8 @@ export class Input {
     addEventListener('keyup', (e) => this.keys.delete(e.code));
     addEventListener('blur', () => {
       this.keys.clear();
+      this.hit.clear();
+      this.jumpPresses = this.touch.jump = this.touch.hold = 0;
       this.touch.steer = 0;
     });
     let px = 0,
@@ -87,7 +91,7 @@ export class Input {
       thr = k('KeyW', 'ArrowUp') ? 1 : 0,
       brk = k('KeyS', 'ArrowDown') ? 1 : 0,
       spr = k('ShiftLeft', 'ShiftRight') ? 1 : 0,
-      jump = this.pressed('Space') ? 1 : 0,
+      jump = this.jumpPresses,
       hold = k('Space') ? 1 : 0,
       tuck = k('ControlLeft', 'KeyX') ? 1 : 0;
     let use = this.pressed('KeyE', 'Enter'),
@@ -113,7 +117,7 @@ export class Input {
       thr = Math.max(thr, g.buttons[7]?.value || 0);
       brk = Math.max(brk, g.buttons[6]?.value || 0);
       if (b(5) || b(10)) spr = 1;
-      if (h(0)) jump = 1;
+      if (h(0)) jump++;
       if (b(0)) hold = 1;
       if (h(2) || h(1)) use = true;
       if (b(4)) back = true;
@@ -132,7 +136,7 @@ export class Input {
       spr = spr || t.sprint;
       hold = hold || t.hold;
       if (t.jump) {
-        jump = 1;
+        jump += t.jump;
         t.jump = 0;
       }
       if (t.use) {
@@ -146,6 +150,7 @@ export class Input {
       brake: brk,
       sprint: !!spr,
       jump: !!jump,
+      jumpPresses: jump,
       hold: !!hold,
       tuck: !!tuck,
       use,
@@ -168,6 +173,7 @@ export class Input {
   }
   flush() {
     this.hit.clear();
+    this.jumpPresses = 0;
     this.drag.x = this.drag.y = this.drag.wheel = 0;
   }
 }

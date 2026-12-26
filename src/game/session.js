@@ -35,6 +35,7 @@ export class Session {
     this.t = 0;
     this.race = 0;
     this.phase = 'ride';
+    this.pendingJumps = 0;
     this.acc = 0;
     this.R = [];
     this.cam = new THREE.PerspectiveCamera(60, 1, 0.15, 14000);
@@ -110,6 +111,7 @@ export class Session {
   _slot(i) {
     const T = this.w.track,
       base = T.closed ? 0 : T.startS;
+    if (this.mode === 'downhill') return { s: base, prog: 0, lat: 0 };
     return { s: T.wrapS(base - 5 - i * 2.3), prog: -5 - i * 2.3, lat: (i % 2 ? 1 : -1) * Math.min(1.25, T.hw - 1) };
   }
   _place(sim, i) {
@@ -299,7 +301,9 @@ export class Session {
       }
       if (this.count <= 0) {
         this.phase = 'race';
-        this.race = 0;
+        // 只用倒计时结束后剩余的帧时间推进物理，避免低帧率多加速一帧。
+        this.race = -this.count;
+        this.acc = this.race - dt;
         this.say('go');
         app.audio?.beep(1);
         if (this.launch) {
@@ -321,16 +325,19 @@ export class Session {
     const moving = this.phase === 'ride' || this.phase === 'race' || this.phase === 'done';
     this.acc += dt;
     let n = 0;
-    const jump = cmd?.jump;
+    // 高刷新率下某些画面帧没有物理步，低刷新率下一帧也可能有多次按下。
+    if (moving && cmd?.jump) this.pendingJumps = Math.min(4, this.pendingJumps + (cmd.jumpPresses || 1));
+    for (const e of this.R) e.prevProg = e.sim.prog;
     while (this.acc >= DT && n < 14) {
       this.acc -= DT;
       n++;
-      this._step(DT, moving, cmd && { ...cmd, jump: jump && n === 1 });
+      this._step(DT, moving, cmd && { ...cmd, jump: this.pendingJumps > 0 });
+      if (this.pendingJumps) this.pendingJumps--;
     }
     if (n >= 14) this.acc = 0;
     if (cmd && cmd.use && moving) this.useItem(me);
     this.pk.update(dt);
-    if (moving) this._rules(dt);
+    if (moving) this._rules(dt, n * DT);
     this._events(dt);
     // 表现层
     const a = this.acc / DT;
@@ -378,6 +385,7 @@ export class Session {
         const b = e.auto || (e.auto = new Brain(s, { level: LEVELS[1], seed: 9, relax: 1 }));
         inp = b.think(dt, list, 0);
         if (cmd && !e.fin && (Math.abs(cmd.steer) > 0.3 || cmd.brake > 0.3)) inp = cmd;
+        else if (cmd && !e.fin) inp = { ...inp, jump: cmd.jump, hold: cmd.hold };
         s.skill = 1;
       } else {
         inp = cmd;
@@ -496,6 +504,7 @@ export class Session {
     else {
       s.vx *= 0.45;
       s.vz *= 0.45;
+      s.syncSpeed();
       s.spin = 0;
       s.doCrash('hit', Math.random() < 0.5 ? -1 : 1);
     }
@@ -511,7 +520,7 @@ export class Session {
   }
 
   // ---------- 规则 ----------
-  _rules(dt) {
+  _rules(dt, simulated) {
     const T = this.w.track,
       L = T.len,
       me = this._me,
@@ -575,18 +584,20 @@ export class Session {
           this.app.audio?.lap(lap + 1 === this.laps);
         }
       }
+      // 计时门在地图里程上。用本帧实际跨过的里程插值，斜坡或横移时不能用车速替代。
+      const crossedAt = (target) =>
+        this.race - this.acc - simulated * sat((s.prog - target) / Math.max(1e-8, s.prog - e.prevProg));
       if (this.mode === 'downhill') {
         const i = this.splits.length,
           at = T.splits[i];
         if (at !== undefined && s.prog >= at - T.startS) {
-          const t = this.race - (s.prog - (at - T.startS)) / Math.max(s.v, 1);
+          const t = crossedAt(at - T.startS);
           this.splits.push(t);
           this.say('split', { n: i + 1, t, v: s.v });
         }
       }
       if (s.prog >= this.total) {
-        const over = (s.prog - this.total) / Math.max(s.v, 1);
-        e.fin = Math.max(0.01, this.race - over);
+        e.fin = Math.max(0.01, crossedAt(this.total));
         s.finT = e.fin;
         e.best = Math.min(e.best, e.fin - e.lapT0);
         this._finished(e);
@@ -788,6 +799,8 @@ export class Session {
       r(s.pitch * 100),
       s.air ? 1 : 0,
       r(s.prog),
+      r(s.v * 20),
+      s.flapT > 0 ? 1 : 0,
     ]);
   }
   _ghostStep(dt) {
@@ -812,7 +825,8 @@ export class Session {
     s.air = !!a[7];
     s.open = damp(s.open, s.air ? 1 : 0, 8, dt);
     s.crank += s.cadence * dt;
-    const v = Math.hypot(b[0] - a[0], b[2] - a[2]) / 20 / 0.1;
+    s.flapT = a[10] || 0;
+    const v = a.length > 9 ? L(9, 20) : Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / 20 / 0.1;
     s.v = v;
     s.wheel += (v * dt) / 0.3;
     s.prog = L(8, 1);

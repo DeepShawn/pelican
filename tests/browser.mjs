@@ -31,6 +31,8 @@ const errors = [];
 async function open(url = FILE, hash = '') {
   const c = await browser.newContext({ viewport: { width: 960, height: 540 } });
   const p = await c.newPage();
+  // 两个软件渲染的 WebGL 页面可能还在排空首帧的绘制队列，点击与启动共用等待时限。
+  p.setDefaultTimeout(90000);
   p.on('pageerror', (e) => errors.push(e.message));
   p.on('console', (m) => m.type() === 'error' && errors.push(m.text().slice(0, 300)));
   await p.goto(`${url}?q=low${hash}`, { waitUntil: 'commit' });
@@ -40,7 +42,8 @@ const screen = (p, s) =>
   p.waitForFunction((k) => window.__app && !__app.busy && (__app.state === k || document.body.dataset.screen === k), s, {
     timeout: 90000,
   });
-const freeze = (p) => p.evaluate(() => (__app.frame = () => {}));
+// 手动推进时同时停掉自动帧末的 input.flush()，避免浏览器在按下和物理步之间清除输入。
+const freeze = (p) => p.evaluate(() => (__app._tick = () => {}));
 const loaded = async (p, mode) => {
   await p.waitForFunction((m) => __app.session?.mode === m && !__app.busy, mode, { timeout: 90000 });
 };
@@ -96,6 +99,11 @@ async function race() {
   await p.click('text=竞速');
   await screen(p, 'setup');
   ok((await p.locator('.setup canvas').count()) >= 3, '选路线页列出内置路线');
+  const hint = p.locator('.ai-guide');
+  const previousHint = await hint.textContent();
+  await p.getByRole('radio', { name: '传奇' }).click();
+  ok((await hint.textContent()) !== previousHint, '对手水平说明随档位更新');
+  await p.getByRole('radio', { name: '标准' }).click();
   await p.evaluate((d) => __app.ride({ mode: 'race', def: d, laps: 1, ai: 4, level: 1, items: true }), loop());
   await loaded(p, 'race');
   await run(p, 9);
@@ -181,6 +189,11 @@ async function race() {
     '手柄能刹车、踩踏、转向、起跳',
     `${(slow * 3.6).toFixed(0)} → ${(fast * 3.6).toFixed(0)} km/h，右倾 ${((lean * 180) / Math.PI).toFixed(0)}°`,
   );
+  await btn(0, 0);
+  await run(p, 0.05);
+  await btn(0, 1);
+  await run(p, 1.45);
+  ok(await S(p, 's.air && s.flaps >= 6'), '手柄在空中再按住 A 能连续扑翼');
   await p.evaluate(() => {
     navigator.getGamepads = () => [];
     return __app.go('setup', { mode: 'race' });
@@ -190,6 +203,11 @@ async function race() {
   await p.locator('.card').filter({ hasText: '雪线坠海' }).click();
   await p.getByRole('button', { name: '出发' }).click();
   await loaded(p, 'downhill');
+  await run(p, 9);
+  ok(
+    (await S(p, 's.thr === 0 && s.v > 1 && s.speedRate > 0.9')) && (await p.locator('.hud .gr').textContent()).includes('m/s²'),
+    '倒计时结束后无动力滑行加速，仪表显示加速度',
+  );
   await p.evaluate(() => (__app.session.auto = true));
   const done = await until(p, "__app.state === 'results'", 260);
   ok(
@@ -218,6 +236,45 @@ async function race() {
   await run(p, 2);
   await p.evaluate(() => __app.draw(__app.session.cam, 1 / 30));
   ok(await S(p, 's.gi.tunnel && !s.afloat && s.v > 2 && s.y < -7 && S.cam.position.y < 0'), '隧道内镜头在水下，骑手可正常骑行');
+  const pier = await p.evaluate(() => {
+    const w = __app.world,
+      t = w.track;
+    return w.road.piers.some(([i, top, base]) => {
+      const x = t.x[i],
+        z = t.z[i];
+      return !!w.props.hit(x, z, 0.3, (top + base) / 2) && !w.props.hit(x, z, 0.3, t.y[i]);
+    });
+  });
+  ok(pier, '桥墩下方有实体碰撞，桥面不被桥墩挡住');
+  // 两次按下之间没有物理步，自动骑行仍接收起跳和扑翼。
+  await p.keyboard.press('Space');
+  await p.evaluate(() => {
+    __app.session.acc = 0;
+    __app.session.update(1 / 480);
+    __app.input.flush();
+  });
+  await p.keyboard.down('Space');
+  await run(p, 1.45);
+  await p.keyboard.up('Space');
+  const flight = await S(p, '({ air: s.air, flaps: s.flaps, tunnel: s.gi.tunnel, headroom: S.w.ceiling(s.x,s.z,s.gi) - s.y })');
+  ok(
+    flight.air && flight.flaps >= 6 && flight.tunnel && flight.headroom >= 0,
+    '高刷新率下自动骑行可连拍，隧道拱顶限制高度',
+    `${flight.flaps} 拍，剩余净空 ${flight.headroom.toFixed(2)} m`,
+  );
+  await p.evaluate(() => {
+    const s = __app.session.me.sim;
+    s.place(s.s, 0, 7);
+    s.stamina = 100;
+    __app.hud.enableTouch();
+  });
+  const wings = p.getByRole('button', { name: '跳跃与扑翼' });
+  await wings.click();
+  await run(p, 0.1);
+  await wings.click();
+  await wings.click();
+  await run(p, 0.4);
+  ok(await S(p, 's.air && s.flaps === 2'), '触屏翅膀按钮能保留同一画面帧内的两次按下');
 }
 
 async function editor() {
@@ -315,6 +372,7 @@ async function editor() {
   await km.fill('20');
   await generate.click();
   await q.waitForFunction(() => __app.editor.track?.finishS - __app.editor.track?.startS === 20000);
+  ok((await q.locator('.route-guide').textContent()).includes('长距离'), '编辑器实时说明难度依据');
   await q.keyboard.press('Control+z');
   await q.waitForFunction(() => !__app.editor.def.distance && __app.editor.track?.drop === 1234.5);
   await q.keyboard.press('Control+y');
@@ -324,6 +382,14 @@ async function editor() {
   await q.getByRole('button', { name: '保存并进入速降专项赛' }).click();
   await q.waitForSelector('.downhill .card[aria-pressed="true"]');
   const stats = await q.locator('.detail .stats').textContent();
+  await q.locator('.detail .route-guide summary').click();
+  const guide = await q.locator('.detail .route-guide').innerText();
+  ok(
+    guide.includes('1236.6 m → 2.1 m') && guide.includes('20040 m') && guide.includes('平均坡度 -6.2%'),
+    '赛前说明列明起终海拔、平均坡度与沿坡里程',
+  );
+  await q.getByRole('radio', { name: '细雨' }).click();
+  ok((await q.locator('.detail .route-guide').innerText()).includes('雨天湿滑'), '切换细雨后更新路线难度说明');
   ok(
     (await q.locator('.downhill .card[aria-pressed="true"]').textContent()).includes('二十公里测试') &&
       stats.includes('20.0 km') &&

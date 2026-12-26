@@ -3,7 +3,9 @@ import * as THREE from 'three';
 import { h, icon, itemIcon, clear } from './dom.js';
 import { fit, profile, gradeColor } from './map.js';
 import { ITEMS } from '../game/items.js';
-import { clamp, damp, fmtTime, fmtMeters } from '../core/math.js';
+import { slopeAt } from '../game/physics.js';
+import { routeDrop } from './route.js';
+import { clamp, damp, fmtTime, fmtMeters, fmtGrade } from '../core/math.js';
 
 const TXT = { cannon: '水炮', jelly: '海蜇', ink: '墨汁', gust: '强风' };
 export class Hud {
@@ -122,8 +124,20 @@ export class Hud {
     E.ink.classList.toggle('on', s.ink > 0);
     if (this.t < 0.06) return;
     this.t = 0;
-    const gr = Math.round(-100 * (s.gi.gx * Math.sin(s.yaw) + s.gi.gz * Math.cos(s.yaw)));
-    this._tx(E.gr, s.afloat ? '水上骑行' : s.draft > 0.25 ? '跟风中' : gr ? `坡度 ${gr > 0 ? '+' : ''}${gr}%` : '平路');
+    const gr = slopeAt(s.gi, -Math.sin(s.yaw), -Math.cos(s.yaw));
+    const terrain = s.air
+      ? s.vy < 0
+        ? '下落'
+        : '腾空'
+      : s.afloat
+        ? '水上骑行'
+        : s.draft > 0.25
+          ? '跟风中'
+          : Math.abs(gr) >= 0.0005
+            ? `坡度 ${gr > 0 ? '+' : ''}${fmtGrade(gr)}`
+            : '平路';
+    const rate = !s.crash && (S.mode === 'downhill' || S.w.track.def.drop > 0) ? +s.speedRate.toFixed(1) : null;
+    this._tx(E.gr, rate == null ? terrain : `${terrain} · ${rate > 0 ? '+' : ''}${rate} m/s²`);
     E.gr.classList.toggle('dr', s.draft > 0.25);
     if (S.mode === 'free') {
       const q = S.score;
@@ -141,8 +155,8 @@ export class Hud {
       if (S.gap !== undefined && S.ghost) {
         this._tx(E.gap, `${S.gap >= 0 ? '+' : '−'}${Math.abs(S.gap).toFixed(1)} 秒`);
         E.gap.classList.toggle('up', S.gap < 0);
-      } else if (S.mode === 'downhill' && S.w.track.def.drop > 0) {
-        this._tx(E.gap, `海拔 ${fmtMeters(Math.round(s.gi.altitude))}`);
+      } else if (S.mode === 'downhill') {
+        this._tx(E.gap, `海拔 ${fmtMeters(+s.altitude.toFixed(1))}`);
       } else if (S.timed) this._tx(E.gap, S.medals ? `金牌 ${fmtTime(S.medals[0], 1)}` : '');
       else this._tx(E.gap, '');
     }
@@ -287,7 +301,7 @@ export class Hud {
       for (let i = 0; i < n; i++) {
         const u = i / (n - 1),
           k = Math.min(T.n - 1, Math.floor(u * (T.n - 1)));
-        q.fillStyle = gradeColor(T.grade[k]);
+        q.fillStyle = gradeColor(T.roadGrade[k]);
         const y = Y(p.at(u));
         q.fillRect(i * d, y, d + 0.6, bot - y);
       }
@@ -466,13 +480,7 @@ export class Hud {
   }
   msg(k, d) {
     if (k === 'count') this.big(d, '', 'count', 950);
-    else if (k === 'go')
-      this.big(
-        '出发！',
-        this.S.mode === 'downhill' ? `速降 ${fmtMeters(this.S.w.track.def.drop ?? Math.round(this.S.w.track.drop))}` : '',
-        'go',
-        900,
-      );
+    else if (k === 'go') this.big('出发！', this.S.mode === 'downhill' ? `速降 ${routeDrop(this.S.w.track)}` : '', 'go', 900);
     else if (k === 'split') this.note(`计时点 ${d.n} · ${fmtTime(d.t, 2)} · ${Math.round(d.v * 3.6)} km/h`);
     else if (k === 'note' || k === 'air') this.note(k === 'air' ? `滞空 ${d.toFixed(1)} 秒` : d);
     else if (k === 'big') this.big(d, '', '', 2600);
@@ -579,7 +587,7 @@ export class Hud {
           icon('wing', 36),
           '跳跃与扑翼',
           () => {
-            t.jump = 1;
+            t.jump++;
             t.hold = 1;
           },
           () => {

@@ -105,6 +105,7 @@ export class Terrain {
       R = inner + 34;
     const LB = new Float32Array(N * N).fill(-1e9),
       UB = new Float32Array(N * N).fill(1e9),
+      deck = new Float32Array(N * N).fill(Infinity),
       W = new Float32Array(N * N),
       Y = new Float32Array(N * N);
     const segs = tr.closed ? tr.n : tr.n - 1;
@@ -129,7 +130,8 @@ export class Terrain {
         const wz = -HALF + gj * CELL;
         for (let gi = i0; gi <= i1; gi++) {
           const wx = -HALF + gi * CELL;
-          let t = ((wx - ax) * dx + (wz - az) * dz) / l2;
+          const along = ((wx - ax) * dx + (wz - az) * dz) / l2;
+          let t = along;
           if (t < -0.02 || t > 1.02) {
             if (t < -1.2 || t > 2.2) continue;
             t = t < 0 ? 0 : 1;
@@ -139,6 +141,13 @@ export class Terrain {
             d = Math.sqrt(ex * ex + ez * ez);
           if (d > r) continue;
           const k = gj * N + gi;
+          // 以垂足处的实际桥面限制四周网格。坡道端点的加权均值可能高过下坡一侧，
+          // 尤其是桥与土路相接处。立交两层取较低一层。
+          if (d < tr.hw + CELL * Math.SQRT2 && (along === t || (!tr.closed && (i === 0 || j === tr.n - 1)))) {
+            const lat = clamp(ex * -tr.tz[i] + ez * tr.tx[i], -tr.hw, tr.hw);
+            const top = lerp(tr.y[i], tr.y[j], t) - lat * Math.tan(lerp(tr.bank[i], tr.bank[j], t)) - 0.012 * Math.abs(lat);
+            deck[k] = Math.min(deck[k], top - 0.23);
+          }
           if (br) {
             if (d < inner + 3) {
               const y = lerp(tr.y[i], tr.y[j], t);
@@ -188,6 +197,7 @@ export class Terrain {
         }
         H[k] = h;
       }
+      H[k] = Math.min(H[k], deck[k]);
       const c = this.ctl,
         d = roadD[k];
       if (d < 60) c[k * 4] = Math.round(255 * sat(1 - (d - hw) / 7));

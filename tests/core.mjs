@@ -71,6 +71,37 @@ console.log('骑行物理');
   const glide = air(true, 4);
   ok(hop > 0.4 && hop < 0.9, '普通起跳滞空', `${hop.toFixed(2)} 秒`);
   ok(glide > hop * 2.5, '扑翼加滑翔明显飞得更久', `${glide.toFixed(2)} 秒`);
+  s.place(300, 0, 8);
+  s.stamina = 100;
+  s.step(DT, { jump: true });
+  for (let i = 0; i < 220; i++) s.step(DT, { jump: i % 24 === 0 && i < 192 });
+  ok(s.air && s.flaps === 8 && s.stamina === 44, '起跳后立即连按八次，冷却期间的输入会排队');
+  s.place(300, 0, 8);
+  s.stamina = 56;
+  s.step(DT, { jump: true, hold: true });
+  run(s, 0.18, { hold: true });
+  const gliding = !s.flaps && s.open > 0;
+  s.step(DT, { jump: true, hold: true });
+  run(s, 2.1, { hold: true });
+  ok(gliding && s.air && s.flaps === 8 && s.stamina < 7, '起跳长按仅滑翔，空中再按住自动连拍到体力用完');
+  ok(Math.abs(s.v - Math.hypot(s.vx, s.vy, s.vz)) < 1e-8, '空中车速包含垂直分量');
+  s.place(300, 0, 5);
+  s.step(DT, { jump: true });
+  run(s, 0.15, {});
+  ok(s.flaps === 0 && !s.repeatFlap, '重置位置清空扑翼队列');
+
+  const marker = T.pos(301.56);
+  w.props.hit = (x, z, r) =>
+    Math.hypot(x - marker.px, z - marker.pz) < 0.71 + r ? { x: marker.px, z: marker.pz, R: 0.71 } : null;
+  s.place(300, 0, 4);
+  run(s, 0.1, {}, () => !s.events.some((e) => e.type === 'bonk'));
+  ok(s.v < 2 && Math.abs(s.v - Math.hypot(s.vx, s.vz)) < 1e-6 && Math.abs(s.s - 300.05) < 0.02, '前轮碰撞当步更新速度与里程坐标');
+  s.place(300, 0, 4);
+  s.y += 1.8;
+  s.air = true;
+  run(s, 0.1, {});
+  ok(s.v < 2 && s.s < 300.06, '腾空后仍能撞到高于车轮的障碍物');
+  w.props.hit = () => null;
 
   console.log('大世界与落水');
   const away = (x, z, y, yaw, v) => {
@@ -125,6 +156,8 @@ console.log('骑行物理');
   s.yaw -= Math.PI / 2;
   s.vx = -Math.sin(s.yaw) * 9;
   s.vz = -Math.cos(s.yaw) * 9;
+  s.step(DT, { throttle: 1 });
+  ok(s.lat + 0.8 < T.hw + 0.24, '迎面碰撞时为前轮留出护栏净空');
   run(s, 0.1, { throttle: 1 });
   const rail = s.crashKind === 'rail' && s.crash > 0;
   run(s, 3, { throttle: 1 });
@@ -148,6 +181,25 @@ console.log('护栏');
     });
   }
   ok(out < 1, '在桥上撞护栏不会掉下去', `最多越过路缘 ${out.toFixed(2)} m`);
+}
+
+for (const id of ['coast-2', 'lagoon-1']) {
+  const w = await M.world({ ...TRACKS.find((e) => e.id === id).def, tunnel: true });
+  const t = w.track,
+    s = new Sim(w);
+  const bridge = id === 'coast-2';
+  const i = bridge ? t.crossings[0].lo : (t.tube.first + t.tube.last) / 2;
+  s.place(t.ds * i);
+  const base = s.y;
+  let high = 0,
+    inside = true;
+  for (let k = 0; k < 260; k++) {
+    s.step(DT, { jump: k === 0 || k === 9, hold: true });
+    high = Math.max(high, s.y - base);
+    inside &&= s.onRoad && (bridge ? !t.over[s.gi.i] : s.gi.tunnel);
+  }
+  const clearance = bridge ? t.y[t.crossings[0].hi] - base - 1.05 : t.tube.wall + t.tube.arch;
+  ok(inside && s.flaps >= 9 && high > 1 && high + 2.1 < clearance, `${bridge ? '立交桥下' : '水下隧道'}连拍不穿顶、不换层`);
 }
 
 console.log('内置路线');
@@ -371,6 +423,13 @@ console.log('单程里程和起终点落差');
     '零落差与随地形可区分，最短生成路线里程准确',
   );
   const gentle = new Track({ ...make(3456, 23.5), elev: [0, 12, -8, 0] }, fn);
+  const relief = M.trackStats(gentle);
+  ok(relief.climb > 0 && Math.abs(relief.descent - relief.climb - relief.drop) < 1e-6, '净落差等于累计下降减去累计爬升');
+  const natural = new Track(
+    TRACKS.find((e) => e.id === 'meadow-1').def,
+    BIOMES.meadow.make(TRACKS.find((e) => e.id === 'meadow-1').def.seed),
+  );
+  ok(Math.abs(natural.descent - natural.ascent - natural.drop) < 1e-6, '自然速降只累计起终点之间的高度变化');
   ok(
     gentle.splits.length === 2 && Math.abs(gentle.pos(gentle.startS).py - gentle.pos(gentle.finishS).py - 23.5) < 1e-6,
     '局部拖高路面不改变净落差，短落差也有两个计时点',
@@ -381,8 +440,86 @@ console.log('单程里程和起终点落差');
       huge.pos(huge.startS).altitude - huge.pos(huge.finishS).altitude === huge.drop &&
       huge.y.every(Number.isFinite) &&
       huge.grade.every((g) => Number.isFinite(g) && Math.abs(g) < 0.42),
-    '极大落差在分享码和海拔中保留，骑行坡度可控',
+    '极大落差在分享码和海拔中保留，场景高度平稳',
   );
+  const steepWorld = await M.world(make(1000, 1200));
+  const steep = steepWorld.track,
+    st = M.trackStats(steep),
+    rider = new Sim(steepWorld);
+  const flatStats = M.trackStats(short),
+    wetStats = M.trackStats(new Track({ ...flat, weather: 'rain', surface: 'gravel' }, fn));
+  ok(
+    st.grade > 1.2 && st.rideLength > 1562 && st.level === 5 && st.scaled && st.reasons.includes('坡'),
+    '最高坡度、里程和难度按真实海拔剖面计算',
+  );
+  ok(
+    wetStats.level > flatStats.level && wetStats.reasons.includes('雨天') && wetStats.advice.length > 0,
+    '天气和路面影响难度与骑行建议',
+  );
+  rider.place(350, 0, 10);
+  const x = rider.x,
+    z = rider.z,
+    y = rider.gi.altitude;
+  for (let i = 0; i < 120; i++) rider.step(DT, {});
+  const distance = Math.hypot(rider.x - x, rider.z - z, rider.gi.altitude - y);
+  ok(
+    Math.abs(distance - rider.stats.dist) < 0.01 && rider.v > 17 && rider.v < 18 && rider.v === rider.stats.top,
+    '压缩场景的坡道上，速度和里程符合米制三维位移',
+    `${distance.toFixed(3)} m / ${rider.stats.dist.toFixed(3)} m`,
+  );
+  run(rider, 12, { brake: 1 });
+  ok(rider.v < 0.1, '超陡坡可以刹停');
+  const sky = await M.world(make(20000, 100000));
+  const peak = sky.track;
+  const free = new Sim(sky);
+  free.place(peak.startS);
+  const g = 9.81 * (6371000 / (6371000 + free.altitude)) ** 2;
+  const slope = -free.gi.roadGrade;
+  const expected = (g * slope) / Math.hypot(1, slope);
+  const samples = [];
+  for (let i = 1; i <= 600; i++) {
+    free.step(DT, {});
+    if (i % 120 === 0) samples.push(free.v);
+  }
+  ok(
+    Math.abs(peak.startY - peak.finishY - 100000) < 1e-7 &&
+      slope > 4.9 &&
+      samples.every((v, i) => Math.abs(v - expected * (i + 1)) < 0.08) &&
+      Math.abs(free.speedRate - expected) < 0.02,
+    '10 万米落差从计时门静止松手，每秒增速符合高空重力在坡面的分量',
+    samples.map((v) => kmh(v).toFixed(1)).join(' → ') + ' km/h',
+  );
+  const fast = free.v;
+  free.step(DT, { jump: true });
+  ok(free.air && free.v > fast - 4 && free.vy < 0, '陡坡起跳保留向下的速度分量');
+  free.place(peak.startS);
+  free.y += 20;
+  const initialAltitude = free.altitude;
+  free.air = true;
+  for (let i = 0; i < 120; i++) free.step(DT, {});
+  ok(
+    free.air &&
+      Math.abs(free.v - g) < 0.01 &&
+      Math.abs(free.speedRate - g) < 0.01 &&
+      Math.abs(initialAltitude - free.altitude - g / 2) < 0.05,
+    '高空自由下落一秒，速度、加速度和下降高度相符',
+    `${free.v.toFixed(3)} m/s`,
+  );
+  free.place(peak.startS);
+  run(free, 1, { brake: 1 });
+  const stopped = free.v;
+  run(free, 1, {});
+  ok(stopped === 0 && free.v > 9, '起点按住刹车能停稳，松刹车不踩踏也会加速');
+  const road = await M.world(make(20000, 4500));
+  const route = road.track;
+  let minGap = Infinity;
+  for (let i = 0; i < route.n - 1; i += 0.5) {
+    for (const lat of [0, route.hw - 0.1, -route.hw + 0.1, route.hw * 0.7, -route.hw * 0.7]) {
+      const p = route.pos(i * route.ds, lat);
+      minGap = Math.min(minGap, p.py - road.terrain.heightAt(p.px, p.pz));
+    }
+  }
+  ok(minGap > 0.03, '陡坡、路沿和桥头地形保持在路面下方', `最小间隙 ${minGap.toFixed(2)} m`);
   const invalid = [
     () => mountainRoute(20001),
     () => mountainRoute(219),

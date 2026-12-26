@@ -3,7 +3,20 @@ import { clamp, lerp, damp, wrapAngle } from '../core/math.js';
 import { BIKES } from '../entities/bike.js';
 import { ITEM_KEYS } from './items.js';
 
-const F = { air: 1, crash: 2, sprint: 4, shield: 8, ink: 16, boost: 32, hold: 64, water: 128, ghost: 256, win: 512, blown: 1024 };
+const F = {
+  air: 1,
+  crash: 2,
+  sprint: 4,
+  shield: 8,
+  ink: 16,
+  boost: 32,
+  hold: 64,
+  water: 128,
+  ghost: 256,
+  win: 512,
+  blown: 1024,
+  flap: 2048,
+};
 const r = Math.round;
 export function pack(s, t) {
   let f = 0;
@@ -18,6 +31,7 @@ export function pack(s, t) {
   if (s.ghostT > 0) f |= F.ghost;
   if (s.win) f |= F.win;
   if (s.blown > 0) f |= F.blown;
+  if (s.flapT > 0) f |= F.flap;
   return [
     r(t * 1000),
     r(s.x * 100),
@@ -36,6 +50,7 @@ export function pack(s, t) {
     s.item ? ITEM_KEYS.indexOf(s.item) + 1 : 0,
     r(s.tuck * 9),
     s.finT ? r(s.finT * 1000) : 0,
+    r(s.v * 50),
   ];
 }
 
@@ -196,7 +211,8 @@ export class RemoteSim {
     this.vx = vx;
     this.vz = vz;
     const v0 = this.v;
-    this.v = Math.hypot(vx, vz);
+    this.vy = L(7, 50);
+    this.v = Number.isFinite(A.a[17]) && Number.isFinite(a[17]) ? L(17, 50) : Math.hypot(vx, this.vy, vz);
     this.u = this.v;
     this.accel = damp(this.accel, (this.v - v0) / Math.max(dt, 1e-3), 4, dt);
     this.lean = L(8, 100);
@@ -208,6 +224,7 @@ export class RemoteSim {
     this.stats.dist += this.v * dt;
     const f = a[12];
     this.air = !!(f & F.air);
+    this.flapT = f & F.flap ? 1 : 0;
     if (f & F.crash) {
       if (!(this.crash > 0)) {
         this.crash = this.crashT0 = 1.9;
