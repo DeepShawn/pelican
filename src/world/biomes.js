@@ -1,4 +1,4 @@
-// 五种地貌：高度函数、地表材质、植被与色调。
+// 地貌：高度函数、地表材质、植被与色调。
 // height(x, z) 返回未经道路修整的自然地形高度（米），水面固定在 y = 0。
 import { Noise, sat, smooth, smoother, lerp } from '../core/math.js';
 
@@ -304,6 +304,110 @@ export const BIOMES = {
   },
 };
 
+// 在已有材质和树种的基础上生成三种不同的地势。
+BIOMES.fjord = {
+  ...BIOMES.alpine,
+  name: '雾松峡',
+  desc: '雪线下的悬崖公路，一侧是深水峡湾',
+  make(seed) {
+    const n = new Noise(seed + 103);
+    return (x, z) => {
+      const crest = 10 + 172 * sat((820 - z) / 1640);
+      const ridge = n.ridged(x / 820 + 6, z / 930, 5);
+      const channel = Math.abs(x - 439 - 42 * Math.sin(z / 184) - 24 * n.get(z / 210, 7));
+      const shelf = crest + 4 * n.fbm(x / 300, z / 300, 3) + 2.5 * Math.sin(z / 82);
+      const peaks = smooth(508, 1220, channel) * (88 + 440 * ridge);
+      const coast = smooth(90, 190, channel);
+      return lerp(-25 + 6 * ridge, shelf + peaks, coast) + 350 * ridge * smooth(1100, 3100, Math.hypot(x, z));
+    };
+  },
+  gradeLimit: 0.125,
+  snowH: 172,
+  treeDensity: 0.74,
+  avenue: { sp: ['spruce', 'birch'], gap: 15, p: 0.25 },
+  water: { shallow: [0.08, 0.31, 0.36], deep: [0.009, 0.046, 0.095], clarity: 0.19, wave: 0.45, foam: 0.5 },
+  fog: 1.4,
+  defaultTod: 'dawn',
+};
+
+BIOMES.meadow = {
+  ...BIOMES.coast,
+  name: '金风坡',
+  desc: '高原草甸逐级下降，穿过野花与白桦林',
+  make(seed) {
+    const n = new Noise(seed + 181);
+    return (x, z) => {
+      const rise = sat((840 - z) / 1680);
+      const step = 4 * rise + 0.24 * n.get(x / 410, z / 520);
+      const terrace = Math.floor(step) + smoother(0.12, 0.88, step - Math.floor(step));
+      const hill = 82 * n.ridged(x / 600, z / 730, 5) * smooth(190, 690, Math.abs(x));
+      return (
+        9 +
+        83 * rise +
+        15 * terrace +
+        8 * n.fbm(x / 400, z / 390, 4) +
+        hill +
+        320 * smooth(880, 3600, Math.hypot(x, z)) * n.ridged(x / 1700, z / 1800, 4)
+      );
+    };
+  },
+  gradeLimit: 0.125,
+  water: null,
+  shoreH: -10,
+  dryness: 0.86,
+  tint: { ...BIOMES.coast.tint, grass: [1.42, 1.18, 0.69], dry: [1.18, 1.02, 0.73] },
+  grass: {
+    density: 1,
+    height: 0.56,
+    col1: [0.23, 0.18, 0.04],
+    col2: [0.55, 0.42, 0.12],
+    dry: 0.68,
+    flowers: [
+      [1, 0.72, 0.09],
+      [1, 0.96, 0.76],
+      [0.52, 0.35, 0.88],
+    ],
+  },
+  trees: [
+    ['birch', 0.54],
+    ['oak', 0.36],
+    ['bush', 0.3],
+  ],
+  treeDensity: 0.39,
+  avenue: { sp: ['birch', 'oak'], gap: 18, p: 0.18 },
+  farForest: [0.11, 0.12, 0.032],
+  birds: 'hawk',
+  village: 'chalet',
+  defaultTod: 'dusk',
+};
+
+BIOMES.lagoon = {
+  ...BIOMES.coast,
+  name: '珊瑚洲',
+  desc: '两座椰林岛之间是深蓝的海峡',
+  make(seed) {
+    const n = new Noise(seed + 459);
+    return (x, z) => {
+      const reef = n.fbm(x / 260 + 4, z / 250, 4);
+      const r = Math.hypot((Math.abs(x) - 488) * 1.33, z);
+      const bank = 383 - r + 96 * reef + 20 * n.get(x / 85, z / 85);
+      const shoal = -14 + 15 * smooth(0.04, 0.39, reef) - 9 * smooth(230, 40, Math.abs(x));
+      const island = 0.049 * bank + 34 * smooth(80, 285, bank) * (0.55 + reef);
+      return Math.max(shoal, island) + 0.5 * n.get(x / 34, z / 34);
+    };
+  },
+  water: { shallow: [0.08, 0.62, 0.53], deep: [0.006, 0.095, 0.18], clarity: 0.115, wave: 0.55, foam: 0.8 },
+  trees: [
+    ['palm', 0.75],
+    ['pine', 0.2],
+    ['bush', 0.28],
+  ],
+  avenue: { sp: ['palm', 'pine'], gap: 12, p: 0.62 },
+  treeDensity: 0.7,
+  shoreH: 2.1,
+  fog: 0.78,
+};
+
 export const BIOME_KEYS = Object.keys(BIOMES);
 
 export const SURFACES = {
@@ -313,6 +417,7 @@ export const SURFACES = {
 };
 // 赛道外地表：抓地、滚阻、颠簸
 export const OFFROAD = {
+  water: { mu: 0.58, roll: 0.035, bump: 0, snd: 4 },
   grass: { mu: 0.62, roll: 0.034, bump: 0.018, snd: 3 },
   sand: { mu: 0.48, roll: 0.075, bump: 0.01, snd: 4 },
   rock: { mu: 0.75, roll: 0.022, bump: 0.03, snd: 2 },

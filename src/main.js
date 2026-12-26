@@ -225,6 +225,7 @@ class App {
   }
   _begin(o) {
     this.session?.dispose();
+    this.cardQ = null;
     const S = (this.session = new Session(this, this.world, {
       me: { cfg: { ...store.me, name: store.me.name || '我' } },
       view: this.view || 0,
@@ -266,10 +267,10 @@ class App {
     this.photoOn = false;
     this.input.enabled = true;
     const def = this.world.def,
-      key = store.key(def, o.laps || 1);
+      key = store.key(def, o.laps || 1, o.mode);
     const S = this._begin({
       ...o,
-      ghost: o.mode === 'trial' ? store.ghost(key) : null,
+      ghost: o.mode === 'trial' || o.mode === 'downhill' ? store.ghost(key) : null,
       onGhost: (g) => store.saveGhost(key, g),
       onEnd: (r) => this._end(r, S),
     });
@@ -805,6 +806,7 @@ class App {
       if (!best || s > best.s) best = { s, x, y, z, dx, dz };
     }
     cam.position.set(best.x, best.y, best.z);
+    if (S.me.sim.gi.tunnel) S.rig.corridor(S.w.track, cam.position, p.y);
     cam.fov = 44;
     cam.near = 0.1;
     cam.up.set(0, 1, 0);
@@ -829,13 +831,15 @@ class App {
     o.getContext('2d').drawImage(this.canvas, (W - k * 3) / 2, (H - k * 2) / 2, k * 3, k * 2, 0, 0, 600, 400);
     const url = o.toDataURL('image/jpeg', 0.82);
     this.world.update(0, S.cam, p);
-    this.audio.shutter();
-    this.flash = 0.7;
     const place = `${this.world.biome.name}，${this.world.def.name}`;
     store.addCard({ t: Date.now(), title: c.title, place, img: url });
+    if (!this.settings.postcardPopup) return;
+    this.audio.shutter();
+    this.flash = 0.7;
     this.ui.postcard(url, c.title, place, S.score.cards, S.cards.length);
     if (S.score.cards === S.cards.length)
       setTimeout(() => {
+        if (this.session !== S || !this.settings.postcardPopup) return;
         this.hud.msg('big', '明信片集齐了！');
         this.audio.fanfare();
       }, 3800);

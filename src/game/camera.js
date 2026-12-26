@@ -78,7 +78,7 @@ export class Rig {
     if (key === 'chase' || key === 'close') {
       const cl = key === 'close',
         D = cl ? 2.35 : lerp(3.5, 3.95, sk) + this.push * 0.35,
-        H = cl ? 1.42 : 1.74,
+        H = cl ? 1.42 : 1.74 + 0.64 * smooth(0.025, 0.125, -s.pitch) * (1 - this.back),
         sd = cl ? 0.34 : 0;
       const lat = clamp((s.yr || 0) * 0.42, -0.5, 0.5);
       _d.set(P.x - fx * D + rx * (sd + lat), P.y + H + (this.freeP || 0) * 1.6, P.z - fz * D + rz * (sd + lat));
@@ -158,6 +158,12 @@ export class Rig {
     c.position.x += Math.sin(t * 1.3) * a;
     c.position.y += Math.sin(t * 1.7 + 1) * a;
     c.position.z += Math.sin(t * 1.1 + 2) * a;
+    if (this.tunnel) {
+      // 航拍和侧拍也留在玻璃拱顶内。
+      this.corridor(this.tunnel, c.position, this.look.y);
+      const deck = this.tunnel.deckY(this._co);
+      c.position.y = clamp(c.position.y, deck + 0.35, deck + 4.1);
+    }
     c.up.set(0, 1, 0);
     c.lookAt(this.look.x + Math.sin(t * 1.9) * a, this.look.y + Math.sin(t * 2.3) * a, this.look.z);
     this.roll = damp(this.roll, roll, 9, dt);
@@ -240,6 +246,7 @@ export class Rig {
     if (d) {
       p.x += -o.tz * d;
       p.z += o.tx * d;
+      o.lat += d;
     }
     return p;
   }

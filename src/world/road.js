@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { patch } from '../gfx/shared.js';
 import { clamp, RNG } from '../core/math.js';
+import { buildTunnel } from './tunnel.js';
 
 const box = (w, h, d, x = 0, y = 0, z = 0) => {
   const g = new THREE.BoxGeometry(w, h, d);
@@ -176,6 +177,7 @@ export class Road {
     this._decals();
     this._bridges(texgen);
     this._sides();
+    if (track.tunnel) buildTunnel(this);
     this._gate();
     this._ramps(texgen);
   }
@@ -184,6 +186,7 @@ export class Road {
     m.receiveShadow = recv;
     this.group.add(m);
     this.disposables.push(m.geometry);
+    if (m.isInstancedMesh) this.disposables.push(m);
     if (m.material.dispose) this.disposables.push(m.material);
     return m;
   }
@@ -250,8 +253,15 @@ export class Road {
         vec4 ga = texture2D( tA2, wp.xz / 1.37 ), gn = texture2D( tN2, wp.xz / 1.37 ); float edge = smoothstep( uR.x - 0.10, uR.x + 0.16, al + ( mc.g - 0.5 ) * 0.42 + ( a.a - 0.5 ) * 0.12 ) * ( 1.0 - br );
         c = mix( c, ga.rgb * ga.rgb * vec3( 0.92, 0.88, 0.80 ) * ( 0.7 + 0.5 * mb.r ), edge ); nn = mix( nn, vec3( gn.x * 2.0 - 1.0, 0.0, gn.y * 2.0 - 1.0 ), edge ); r = mix( r, gn.z, edge );
         float cut = smoothstep( uR.x + 0.55, uR.x + 1.25, al + ( mc.r - 0.5 ) * 0.9 + ( ga.a - 0.5 ) * 0.5 ) * ( 1.0 - br ); if ( cut > 0.72 ) discard;
-        // 雨天积水
-        float pud = uWet * smoothstep( 0.50, 0.70, mb.g * 0.6 + mb.r * 0.4 - 0.35 * a.a + 0.12 * smoothstep( 0.3, 1.0, al / uR.x ) + 0.09 ) * ( 1.0 - edge ); c *= mix( 1.0, 0.50, uWet ); r = mix( r, 0.34, uWet * 0.8 ); r = mix( r, 0.045, pud ); nn *= 1.0 - pud * 0.97;
+        // 雨天积水。隧道内的地面保留透过拱顶的光影。
+        float wet = uWet * (1.0 - vR.w);
+        if (vR.w > 0.0) {
+          vec2 q = wp.xz * 0.18;
+          float glint = abs(texture2D(uNoiseTex, q + uTime * 0.031).g - texture2D(uNoiseTex, q.yx * 1.4 - uTime * 0.022).r);
+          float beam = 1.0 - smoothstep(0.01, 0.085, glint);
+          c *= mix(vec3(1.), vec3(0.48,0.89,1.06) * (0.94 + 0.58 * beam), vR.w);
+        }
+        float pud = wet * smoothstep( 0.50, 0.70, mb.g * 0.6 + mb.r * 0.4 - 0.35 * a.a + 0.12 * smoothstep( 0.3, 1.0, al / uR.x ) + 0.09 ) * ( 1.0 - edge ); c *= mix( 1.0, 0.50, wet ); r = mix( r, 0.34, wet * 0.8 ); r = mix( r, 0.045, pud ); nn *= 1.0 - pud * 0.97;
         if ( pud > 0.05 ) { vec2 rp = wp.xz * 3.2; vec2 rc = floor( rp ); vec2 rf = fract( rp ) - 0.5; float ph = fract( h21( rc ) + uTime * ( 0.9 + 0.5 * h21( rc + 3.1 ) ) ); float rr = length( rf + ( h22( rc + floor( uTime + h21( rc ) ) ) - 0.5 ) * 0.4 ); float rw = sin( ( rr - ph * 0.5 ) * 46.0 ) * smoothstep( 0.07, 0.0, abs( rr - ph * 0.5 ) ) * ( 1.0 - ph ); nn += vec3( rf.x, 0.0, rf.y ) / max( rr, 0.05 ) * rw * 0.45 * pud * ( 1.0 - far ); }
         gN2 = nn * ( 1.0 - 0.6 * far ); gR2 = r; diffuseColor.rgb = c * mix( 1.0, n.w, 0.5 );`,
         fRough: 'roughnessFactor = gR2;',
@@ -287,7 +297,7 @@ export class Road {
             nz = rz * tb - tr.tz[k] * gr,
             l = Math.hypot(nx, 1, nz);
           N.push(nx / l, 1 / l, nz / l);
-          R.push(s, e, tr.bridge[k], 0);
+          R.push(s, e, tr.bridge[k], tr.tunnel?.[k] || 0);
         }
         if (i < c1)
           for (let j = 0; j < M - 1; j++) {
@@ -526,7 +536,7 @@ export class Road {
         const drop = tr.y[i] - terr.heightAt(tr.x[i] + rx * (tr.hw + 7), tr.z[i] + rz * (tr.hw + 7));
         const k = tr.k[i] * side;
         if (!tr.bridge[i] && (drop > 3.0 || (k < -0.035 && drop > 0.9))) need[i] = 1;
-        if (k > 0.028 && !tr.bridge[i]) cb[i] = 1;
+        if (k > (tr.splits.length ? 0.014 : 0.028) && !tr.bridge[i]) cb[i] = 1;
         if (Math.abs(tr.k[i]) > 0.05 && k < 0) cb[i] = 1;
       }
       const dil = (a, w) => {
@@ -547,7 +557,8 @@ export class Road {
         }
         if (C[i] && C[j]) curb.push([i, j, side]);
         if (i % 12 === 0 && !R[i] && !tr.bridge[i]) posts.push([i, side]);
-        if (Math.abs(tr.k[i]) > 0.034 && tr.k[i] * side < 0 && i % 4 === 0) chev.push([i, side, tr.k[i] > 0 ? 1 : -1]);
+        if (Math.abs(tr.k[i]) > (tr.splits.length ? 0.014 : 0.034) && tr.k[i] * side < 0 && i % 4 === 0)
+          chev.push([i, side, tr.k[i] > 0 ? 1 : -1]);
       }
     }
     const mat = (this.propMat = propMaterial());
@@ -672,6 +683,22 @@ export class Road {
       g.setAttribute('aMat', new THREE.Float32BufferAttribute(M, 3));
       g.setIndex(I);
       this._add(new THREE.Mesh(g, mat));
+    }
+    if (tr.def.surface === 'asphalt') {
+      // 路缘反光道钉，在弯道和隧道里缩短间距。
+      const stud = merge([
+        { g: box(0.16, 0.036, 0.15, 0, 0.012), c: [0.21, 0.22, 0.24], m: [0.5, 0.4, 0] },
+        { g: box(0.11, 0.032, 0.045, 0, 0.026, 0.058), c: [0.96, 0.56, 0.08], m: [0.06, 0.25, 1.8] },
+        { g: box(0.11, 0.032, 0.045, 0, 0.026, -0.058), c: [0.7, 0.9, 0.94], m: [0.06, 0.25, 1.6] },
+      ]);
+      const inst = [];
+      for (let s = 6; s < tr.len; s += o.tunnel || Math.abs(o.k) > 0.012 ? 6 : 12) {
+        for (const side of [-1, 1]) {
+          tr.pos(s, side * (tr.hw - 0.35), o);
+          inst.push([o.px, o.py, o.pz, Math.atan2(-o.tx, -o.tz), 1]);
+        }
+      }
+      this._inst(stud, mat, inst, false);
     }
     if (posts.length) {
       const pg = merge([
@@ -844,6 +871,7 @@ export class Road {
     if (tr.closed) mk(0, '环 鹕 赛', ['#0e5a78', '#0a3d5c']);
     else {
       mk(tr.startS, '出 发', ['#0e5a78', '#0a3d5c']);
+      tr.splits.forEach((s, i) => mk(s, `计时点  0${i + 1}`, ['#087c7b', '#104459']));
       mk(tr.finishS, '终 点', ['#b83a1e', '#7a1f14']);
     }
   }

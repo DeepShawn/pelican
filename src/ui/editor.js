@@ -15,6 +15,9 @@ const SW = {
   autumn: ['#e8c07a', '#c9713c', '#5a8c9c'],
   desert: ['#ecc79a', '#c9764c', '#a4523a'],
   spring: ['#f3c6cf', '#a9cf94', '#7fb4c0'],
+  fjord: ['#d6e1ec', '#486a55', '#29596b'],
+  meadow: ['#ffe3a1', '#d5a344', '#719158'],
+  lagoon: ['#fff4cd', '#65b391', '#1294a4'],
 };
 
 export class Editor {
@@ -177,6 +180,8 @@ export class Editor {
       ' 圈',
     );
     this.sR = toggle(d.ramps, (v) => upd('ramps', v), '跳台');
+    this.sTunnel = toggle(d.tunnel, (v) => upd('tunnel', v), '水下隧道');
+    this.tunnelRow = row('水下隧道', this.sTunnel, '跨水直段需至少 310 米');
     this.el = h(
       'div.scr.editor',
       h(
@@ -270,6 +275,7 @@ export class Editor {
           h('h3', '环境'),
           row('时段', this.sTod),
           row('天气', this.sW),
+          this.tunnelRow,
           h('h3', '路面'),
           row('材质', this.sSu),
           row('路宽', h('div.wsl', this.sWd, wv)),
@@ -326,8 +332,8 @@ export class Editor {
 
   // ---------- 历史 ----------
   snap() {
-    const { pts, elev, closed, biome, seed, tod, weather, surface, width, laps, ramps } = this.def;
-    return JSON.stringify({ pts, elev, closed, biome, seed, tod, weather, surface, width, laps, ramps });
+    const { pts, elev, closed, biome, seed, tod, weather, surface, width, laps, ramps, tunnel } = this.def;
+    return JSON.stringify({ pts, elev, closed, biome, seed, tod, weather, surface, width, laps, ramps, tunnel });
   }
   push() {
     this.hist.push(this.snap());
@@ -348,6 +354,7 @@ export class Editor {
     this.wv.textContent = `${o.width.toFixed(1)} m`;
     this.sL.set(o.laps);
     this.sR.set(o.ramps);
+    this.sTunnel.set(o.tunnel);
     [...this.bio.children].forEach((x, i) => x.setAttribute('aria-pressed', Object.keys(BIOMES)[i] === o.biome));
     this.changed();
   }
@@ -759,7 +766,7 @@ export class Editor {
       const D = (a, b) => h('div', h('dt', a), h('dd', b));
       add(this.stats, [
         D(d.closed ? '每圈' : '全程', `${(s.len / 1000).toFixed(2)} km`),
-        D('爬升', `${Math.round(s.climb)} m`),
+        s.drop > s.climb ? D('落差', `${Math.round(s.drop)} m`) : D('爬升', `${Math.round(s.climb)} m`),
         D('最陡', `${Math.round(s.grade * 100)}%`),
         D('弯道', `${s.turns} 个`),
         D(
@@ -780,6 +787,11 @@ export class Editor {
           .join('；');
       this.prof = profile(t, 200);
     } else this.prof = null;
+    this.sTunnel.disabled = !t?.tube && !d.tunnel;
+    this.tunnelRow.querySelector('small').textContent = t?.tube
+      ? `跨水 ${Math.round(t.tube.length)} 米 · 最深 ${t.tube.depth} 米`
+      : '需平缓、无交叉的跨水段 ≥ 310 米';
+    if (t && d.tunnel && !t.tube && !w) w = '没有合适的跨水段，保留原路面';
     this.warn.textContent = w;
     this.warn.classList.toggle('bad', !!this.bad && d.pts.length > 1);
     this.draw();

@@ -2,7 +2,7 @@
 import { h, add, clear, icon, seg, step, toggle, slider, row } from './dom.js';
 import { thumb, profile, gradeColor, fit, strokeRoute, startMark, reliefWindow } from './map.js';
 import { store } from './store.js';
-import { TRACKS, trackStats, medalTimes } from '../world/tracks.js';
+import { TRACKS, DOWNHILL, trackStats, medalTimes } from '../world/tracks.js';
 import { Track, encodeTrack, decodeTrack, centerline } from '../world/track.js';
 import { BIOMES, SURFACES } from '../world/biomes.js';
 import { TOD, WEATHER } from '../gfx/sky.js';
@@ -26,7 +26,7 @@ export function info(def) {
     const t = new Track(def, BIOMES[def.biome].make(def.seed));
     infos.set(k, {
       st: trackStats(t),
-      medals: (laps) => medalTimes(t, laps),
+      medals: (laps, downhill) => medalTimes(t, laps, downhill),
       pf: profile(t, 200),
       g: Float32Array.from({ length: 200 }, (_, i) => t.grade[Math.floor((i / 199) * (t.n - 1))]),
     });
@@ -58,6 +58,27 @@ export function drawProfile(cv, I, o = {}) {
     else g.moveTo(i * d, y);
   }
   g.stroke();
+  if (o.splits) {
+    for (const [i, u] of I.st.splits.entries()) {
+      const x = u * w,
+        y = Y(I.pf.at(u));
+      g.strokeStyle = '#10242c';
+      g.setLineDash([3 * d, 3 * d]);
+      g.beginPath();
+      g.moveTo(x, y);
+      g.lineTo(x, H);
+      g.stroke();
+      g.beginPath();
+      g.arc(x, y, 5 * d, 0, 2 * Math.PI);
+      g.fillStyle = '#ffb21a';
+      g.fill();
+      g.setLineDash([]);
+      g.stroke();
+      g.fillStyle = '#10242c';
+      g.font = 'bold ' + 12 * d + 'px sans-serif';
+      g.fillText('0' + (i + 1), x + 8 * d, y - 6 * d);
+    }
+  }
 }
 const level = (n) =>
   h(
@@ -72,7 +93,8 @@ function routeList(sel, on, o = {}) {
   const box = h('div.cards');
   let q = 0;
   const card = (e) => {
-    const cv = h('canvas', { width: 320, height: 176 }),
+    const compact = innerWidth <= 600 || innerHeight <= 520;
+    const cv = h('canvas', o.downhill ? { width: 420, height: compact ? 280 : 500 } : { width: 320, height: 176 }),
       meta = h('small');
     const b = h(
       'button.card',
@@ -92,10 +114,11 @@ function routeList(sel, on, o = {}) {
     const my = q;
     const fill = () => {
       if (q !== my || !document.contains(b)) return;
-      const t = thumb(e.def, 320, 176);
+      const t = thumb(e.def, cv.width, cv.height, o.downhill ? { line: 6, pad: 40 } : {});
       cv.getContext('2d').drawImage(t, 0, 0);
       const I = info(e.def);
-      add(meta, [`${BIOMES[e.def.biome].name} · ${km(I.st.len)}`, level(I.st.level)]);
+      add(meta, [`${BIOMES[e.def.biome].name} · ${km(o.downhill ? I.st.distance : I.st.len)}`, level(I.st.level)]);
+      if (o.downhill) b.append(h('span.altitude', `海拔 ${Math.round(I.st.startY)} m → ${Math.round(I.st.finishY)} m`));
     };
     jobs.push(fill);
     return b;
@@ -112,7 +135,7 @@ function routeList(sel, on, o = {}) {
     q++;
     jobs = [];
     clear(box);
-    const L = tab === 'in' ? TRACKS : store.routes();
+    const L = o.downhill ? DOWNHILL : tab === 'in' ? TRACKS : store.routes();
     if (!L.length)
       add(
         box,
@@ -139,6 +162,7 @@ function routeList(sel, on, o = {}) {
     { label: '路线来源' },
   );
   draw();
+  if (o.downhill) return h('div.routes', h('div.bar', h('b', '速降路线'), h('span', '单人计时 · 2 个计时点')), box);
   const paste = h('button.btn.ghost', { type: 'button', onclick: () => o.paste?.() }, icon('link', 20), '分享码');
   return h('div.routes', h('div.bar', tabs, h('span.sp'), o.paste ? paste : null), box);
 }
@@ -341,7 +365,7 @@ export class UI {
         'nav.menu',
         { 'aria-label': '主菜单' },
         it('bike', '休闲骑行', '一个人慢慢骑，捡小鱼，集明信片', () => a.go('setup', { mode: 'free' })),
-        it('flag', '竞速', '和电脑对手比名次，或跟自己的幽灵比时间', () => a.go('setup', { mode: 'race' })),
+        it('flag', '竞速', '对手赛、计时赛和速降专项赛', () => a.go('setup', { mode: 'race' })),
         it('people', '联机对抗', '凭房间码开赛，最多 8 人，道具随便扔', () => a.go('online')),
         it('pen', '绘制路线', '在地图上画一笔，马上就能骑上去', () => a.go('editor')),
         it('garage', '车库', '换鹈鹕、换单车、换配色', () => a.go('garage')),
@@ -475,71 +499,77 @@ export class UI {
     const a = this.app,
       L = store.last,
       all = () => [...TRACKS, ...store.routes()];
-    let cur = all().find((e) => e.id === (id || L.track)) || TRACKS[0];
     const race = mode === 'race';
-    if (!race && L.sub === undefined) L.sub = 'race';
+    L.sub ??= 'race';
+    const downhill = race && L.sub === 'downhill';
+    const timed = race && (downhill || L.sub === 'trial');
+    const routes = downhill ? DOWNHILL : all();
+    let cur = routes.find((e) => e.id === (id || L.track)) || routes[0];
     const pick = (e) => {
       cur = e;
       L.track = e.id;
       opt.laps = e.def.closed ? e.def.laps : 1;
       opt.tod = e.def.tod;
       opt.weather = e.def.weather;
+      opt.tunnel = !!e.def.tunnel;
       paint();
+      side.scrollTop = 0;
       a.audio.ui(0);
     };
-    const opt = { laps: cur.def.closed ? cur.def.laps : 1, tod: cur.def.tod, weather: cur.def.weather };
+    const opt = { laps: cur.def.closed ? cur.def.laps : 1, tod: cur.def.tod, weather: cur.def.weather, tunnel: !!cur.def.tunnel };
     const side = h('div.detail');
     const go = () => {
-      const def = { ...cur.def, tod: opt.tod, weather: opt.weather, laps: opt.laps };
+      const def = { ...cur.def, ...opt };
+      L.track = cur.id;
       store.save('last');
       a.audio.ui(1);
       if (!race) a.ride({ mode: 'free', def });
-      else if (L.sub === 'trial') a.ride({ mode: 'trial', def, laps: opt.laps });
+      else if (timed) a.ride({ mode: L.sub, def, laps: opt.laps });
       else a.ride({ mode: 'race', def, laps: opt.laps, ai: L.ai, level: L.level, items: L.items });
     };
     const paint = () => {
       clear(side);
-      const d = cur.def,
+      const d = { ...cur.def, tunnel: opt.tunnel },
         I = info(d),
         st = I.st;
-      const map = h('canvas.map', { width: 640, height: 330 }),
+      const map = downhill ? null : h('canvas.map', { width: 640, height: 330 }),
         pf = h('canvas.pf');
       const mine = String(cur.id).startsWith('u');
       add(side, [
         h(
-          'div.mapbox',
+          st.tube ? 'div.mapbox.crossing' : 'div.mapbox',
           map,
           h('div.cap', h('b', d.name), h('span', cur.note || `${BIOMES[d.biome].name}，${SURFACES[d.surface].name}`)),
         ),
         pf,
         h(
           'dl.stats',
-          h('div', h('dt', d.closed ? '每圈' : '全程'), h('dd', km(st.len))),
-          h('div', h('dt', '爬升'), h('dd', `${Math.round(st.climb)} m`)),
+          h('div', h('dt', d.closed ? '每圈' : '全程'), h('dd', km(downhill ? st.distance : st.len))),
+          h('div', h('dt', st.drop > st.climb ? '落差' : '爬升'), h('dd', `${Math.round(Math.max(st.climb, st.drop))} m`)),
           h('div', h('dt', '最陡'), h('dd', `${Math.round(st.grade * 100)}%`)),
           h('div', h('dt', '弯道'), h('dd', `${st.turns} 个`)),
           h('div', h('dt', '难度'), h('dd', level(st.level))),
         ),
       ]);
       const o = h('div.opts');
-      if (race) {
-        o.append(
+      if (st.tube) {
+        pf.before(
           row(
-            '赛制',
-            seg(
-              [
-                ['race', '对手赛'],
-                ['trial', '计时赛'],
-              ],
-              L.sub,
+            '水下隧道',
+            toggle(
+              opt.tunnel,
               (v) => {
-                L.sub = v;
+                opt.tunnel = v;
                 paint();
+                side.querySelector('[role="switch"]').focus({ preventScroll: true });
               },
-              { label: '赛制' },
+              '水下隧道',
             ),
+            `${Math.round(st.tube.length)} 米 · 最深 ${st.tube.depth} 米`,
           ),
         );
+      }
+      if (race) {
         if (L.sub === 'race')
           add(o, [
             row(
@@ -602,7 +632,7 @@ export class UI {
             opt.tod,
             (v) => {
               opt.tod = v;
-              if (L.sub === 'trial' && race) rec();
+              if (timed) rec();
             },
             { label: '时段' },
           ),
@@ -614,7 +644,7 @@ export class UI {
             opt.weather,
             (v) => {
               opt.weather = v;
-              if (L.sub === 'trial' && race) rec();
+              if (timed) rec();
             },
             { label: '天气' },
           ),
@@ -623,9 +653,9 @@ export class UI {
       const rb = h('div.rec');
       const rec = () => {
         clear(rb);
-        if (!(race && L.sub === 'trial')) return;
-        const g = store.ghost(store.key({ ...d, tod: opt.tod, weather: opt.weather }, opt.laps));
-        const [m1, m2, m3] = I.medals(opt.laps);
+        if (!timed) return;
+        const g = store.ghost(store.key({ ...d, ...opt }, opt.laps, L.sub));
+        const [m1, m2, m3] = I.medals(opt.laps, downhill);
         add(rb, [
           h('span', '金牌 ', h('b', fmtTime(m1, 1))),
           h('span', '银牌 ', h('b', fmtTime(m2, 1))),
@@ -634,7 +664,7 @@ export class UI {
         ]);
       };
       rec();
-      o.append(rb);
+      if (timed) o.prepend(rb);
       side.append(o);
       side.append(
         h(
@@ -675,16 +705,36 @@ export class UI {
         ),
       );
       requestAnimationFrame(() => {
-        map.getContext('2d').drawImage(thumb(d, 640, 330, { line: 6, pad: 40, res: 0.6 }), 0, 0);
-        drawProfile(pf, I);
+        if (map) map.getContext('2d').drawImage(thumb(d, 640, 330, { line: 6, pad: 40, res: 0.6 }), 0, 0);
+        drawProfile(pf, I, { splits: downhill });
       });
     };
     const el = h(
-      'div.scr.sheet.setup',
-      this.head(race ? '竞速' : '休闲骑行', () => a.go('home')),
+      downhill ? 'div.scr.sheet.setup.downhill' : 'div.scr.sheet.setup',
+      this.head(
+        race ? '竞速' : '休闲骑行',
+        () => a.go('home'),
+        race
+          ? seg(
+              [
+                ['race', '对手赛'],
+                ['trial', '计时赛'],
+                ['downhill', '速降专项赛'],
+              ],
+              L.sub,
+              (v) => {
+                if (v === L.sub) return;
+                L.sub = v;
+                this.setup({ mode, id: cur.id });
+              },
+              { label: '赛制' },
+            )
+          : null,
+      ),
       h(
         'div.two',
         routeList(cur.id, pick, {
+          downhill,
           draw: () => a.go('editor', { from: () => a.go('setup', { mode }) }),
           paste: () => this.pasteCode((e) => a.go('setup', { mode, id: e.id })),
         }),
@@ -1138,7 +1188,7 @@ export class UI {
   results(R, S, net) {
     const a = this.app,
       me = R.me;
-    const trial = R.mode === 'trial';
+    const trial = S.timed;
     const list = h('ol.res');
     const paint = () => {
       const r = S.result();
@@ -1177,6 +1227,8 @@ export class UI {
       list,
       h(
         'dl.stats',
+        R.mode === 'downhill' ? h('div', h('dt', '速降落差'), h('dd', `${Math.round(S.w.track.drop)} m`)) : null,
+        S.splits.map((t, i) => h('div', h('dt', `计时点 ${i + 1}`), h('dd', fmtTime(t, 2)))),
         me.best && S.laps > 1 ? h('div', h('dt', '最快圈'), h('dd', fmtTime(me.best, 2))) : null,
         h('div', h('dt', '最高时速'), h('dd', `${Math.round(me.top * 3.6)} km/h`)),
         h('div', h('dt', '最长滞空'), h('dd', `${me.air.toFixed(1)} 秒`)),
@@ -1375,6 +1427,18 @@ export class UI {
             },
             '骑手名牌',
           ),
+        ),
+        row(
+          '明信片弹窗',
+          toggle(
+            s.postcardPopup,
+            (v) => {
+              s.postcardPopup = v;
+              sv();
+            },
+            '明信片弹窗',
+          ),
+          '关闭后仍会自动存入相册',
         ),
         h('h3', '声音'),
         row(

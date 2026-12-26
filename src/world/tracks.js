@@ -27,6 +27,76 @@ export const TRACKS = [
       [-333, -160],
     ],
   }),
+  T('lagoon-1', '双岛回廊', '跨海长桥连接两座椰林岛，可开启水下隧道', {
+    biome: 'lagoon',
+    seed: 78,
+    laps: 1,
+    width: 8,
+    pts: [
+      [-560, -222],
+      [-365, -206],
+      [-130, -140],
+      [135, -154],
+      [375, -210],
+      [584, -166],
+      [665, 26],
+      [535, 236],
+      [308, 193],
+      [80, 128],
+      [-154, 146],
+      [-366, 195],
+      [-568, 211],
+      [-655, 20],
+    ],
+  }),
+  T('meadow-1', '金野飞驰', '沿高原草甸的长直道加速，压低身子冲过缓弯', {
+    biome: 'meadow',
+    seed: 321,
+    tod: 'dusk',
+    closed: false,
+    laps: 1,
+    width: 9,
+    ramps: false,
+    pts: [
+      [-102, -810],
+      [-50, -660],
+      [74, -512],
+      [92, -348],
+      [-54, -132],
+      [-95, 30],
+      [-22, 190],
+      [66, 382],
+      [45, 556],
+      [-60, 810],
+    ],
+  }),
+  T('fjord-1', '雪线坠海', '从雪线一路俯冲到峡湾，连续反向弯前记得减速', {
+    biome: 'fjord',
+    seed: 37,
+    closed: false,
+    laps: 1,
+    width: 8,
+    ramps: false,
+    pts: [
+      [108, -806],
+      [120, -696],
+      [204, -556],
+      [159, -462],
+      [67, -390],
+      [42, -302],
+      [111, -206],
+      [157, -96],
+      [115, 0],
+      [69, 94],
+      [120, 182],
+      [201, 264],
+      [211, 362],
+      [133, 459],
+      [56, 515],
+      [42, 626],
+      [115, 808],
+    ],
+  }),
   T('pelican', '鹈鹕环线', '从地图上看，这条路就是一只鹈鹕', {
     biome: 'coast',
     seed: 190,
@@ -294,17 +364,21 @@ export const TRACKS = [
   }),
 ];
 
-/** 路线统计：长度、爬升、最大坡度、弯道数、难度（1–5）与参考用时（秒 / 圈） */
+export const DOWNHILL = TRACKS.filter((t) => t.id === 'meadow-1' || t.id === 'fjord-1');
+
 /** 按弯道限速与坡度估算熟练玩家骑完一圈的秒数 */
-function lapTime(t) {
+function lapTime(t, downhill = false) {
   let s = 0;
-  for (let i = 0; i < t.n; i++) s += t.ds / Math.min(t.vmax[i] * 0.93, 12.6 * (1 - clamp(t.grade[i] * 4.2, -0.35, 0.55)));
+  for (let i = 0; i < t.n; i++) {
+    const pace = downhill ? 20 - t.grade[i] * 42 : 12.6 * (1 - clamp(t.grade[i] * 4.2, -0.35, 0.55));
+    s += t.ds / Math.min(t.vmax[i] * 0.93, pace);
+  }
   return s;
 }
 /** 计时赛的奖牌时间 [金, 银, 铜] */
-export function medalTimes(t, laps) {
-  const ref = lapTime(t) * (t.closed ? laps : (t.finishS - t.startS) / t.len) + 3;
-  return [ref * 0.94, ref, ref * 1.08];
+export function medalTimes(t, laps, downhill = false) {
+  const ref = lapTime(t, downhill) * (t.closed ? laps : (t.finishS - t.startS) / t.len) + (downhill ? 17 : 3);
+  return [ref * 0.94, ref, ref * (downhill ? 1.13 : 1.08)];
 }
 
 export function trackStats(t) {
@@ -317,10 +391,11 @@ export function trackStats(t) {
     const k = Math.abs(t.k[i]);
     mg = Math.max(mg, Math.abs(t.grade[i]));
     br += t.bridge[i];
-    if (k > 0.017 && !inTurn) {
+    // 速降路线的长缓弯半径可达 150 米。用两个阈值防止一个弯被重复计数。
+    if (k > 0.006 && !inTurn) {
       inTurn = true;
       turns++;
-    } else if (k < 0.009) inTurn = false;
+    } else if (k < 0.003) inTurn = false;
     if (k > 0.045) hard++;
   }
   const km = t.len / 1000,
@@ -329,12 +404,19 @@ export function trackStats(t) {
   const surf = { asphalt: 0, cobble: 0.7, gravel: 0.9 }[t.def.surface] + (t.def.weather === 'rain' ? 0.5 : 0);
   return {
     len: t.len,
+    distance: t.finishS - t.startS,
+    startY: t.pos(t.startS).py,
+    finishY: t.pos(t.finishS).py,
+    splits: t.splits.map((s) => s / t.len),
+    time: lapTime(t),
+    tube: t.tube,
+    drop: t.drop,
     climb: t.ascent,
     grade: mg,
     turns,
     bridge: br / t.n,
     crossings: t.crossings.length,
-    level: clamp(Math.round(0.7 + tech + climb + surf), 1, 5),
+    level: clamp(Math.round(0.7 + tech + climb + surf + Math.max(0, t.drop) / 80), 1, 5),
   };
 }
 

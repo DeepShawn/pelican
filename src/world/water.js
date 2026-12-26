@@ -1,7 +1,8 @@
 // 水面：跟随相机的同心圆网格，深度取自地形高度图（浅水透亮、岸线泡沫），反射取自天空 LUT 与云层全景。
 import * as THREE from 'three';
 import { G } from '../gfx/shared.js';
-import { HALF, FAR_HALF } from './biomes.js';
+import { HALF } from './biomes.js';
+import { heightGLSL } from './terrain.js';
 
 export class Water {
   constructor(app, terrain, sky, tex) {
@@ -37,14 +38,16 @@ export class Water {
     const v = (a) => new THREE.Vector3(...a);
     this.uni = {
       ...G,
-      uHN: { value: terrain.hTex },
+      uH: { value: terrain.hTex },
       uHF: { value: terrain.fTex },
+      uCtl: { value: terrain.ctlTex },
       uWN: { value: tex },
       uCloudTex: sky.domeU.uCloudTex,
       uCloudRot: sky.domeU.uCloudRot,
       uShal: { value: v(w.shallow) },
       uDeep: { value: v(w.deep) },
       uW: { value: new THREE.Vector4(w.clarity, w.wave, w.foam, 0) },
+      uWake: { value: new THREE.Vector4(0, 0, 0, 0) },
       uAmb: { value: new THREE.Vector3(0.3, 0.4, 0.5) },
       tRefl: { value: null },
       uRefl: { value: 0 },
@@ -52,24 +55,25 @@ export class Water {
       uShadowMap: { value: null },
     };
     const common = /* glsl */ `
-      uniform highp sampler2D uHN; uniform highp sampler2D uHF; uniform vec4 uW;
-      float tN( vec2 w ) { vec2 g = ( w + ${HALF}.0 ) / 2.0; vec2 i = floor( g ), f = g - i; ivec2 p = clamp( ivec2( i ), ivec2( 0 ), ivec2( 1022 ) ); return mix( mix( texelFetch( uHN, p, 0 ).r, texelFetch( uHN, p + ivec2( 1, 0 ), 0 ).r, f.x ), mix( texelFetch( uHN, p + ivec2( 0, 1 ), 0 ).r, texelFetch( uHN, p + ivec2( 1, 1 ), 0 ).r, f.x ), f.y ); }
-      float tFr( vec2 w ) { vec2 g = ( w + ${FAR_HALF}.0 ) / ${((FAR_HALF * 2) / 384).toFixed(6)}; vec2 i = floor( g ), f = g - i; ivec2 p = clamp( ivec2( i ), ivec2( 0 ), ivec2( 382 ) ); return mix( mix( texelFetch( uHF, p, 0 ).r, texelFetch( uHF, p + ivec2( 1, 0 ), 0 ).r, f.x ), mix( texelFetch( uHF, p + ivec2( 0, 1 ), 0 ).r, texelFetch( uHF, p + ivec2( 1, 1 ), 0 ).r, f.x ), f.y ); }
-      float bed( vec2 w ) { vec2 a = abs( w ); return max( a.x, a.y ) < ${HALF - 8}.0 ? tN( w ) : tFr( w ); }
+      ${heightGLSL}
+      uniform vec4 uW;
       vec3 gerst( vec2 p, vec2 d, float L, float A, float sp, inout vec3 n ) { float k = 6.2831853 / L, ph = k * dot( d, p ) - sqrt( 9.8 * k ) * uTime * sp; float c = cos( ph ), s = sin( ph ); n.xz -= d * k * A * c; n.y -= 0.0; return vec3( d.x * A * 0.7 * -s, A * s, d.y * A * 0.7 * -s ); }`;
     this.mat = new THREE.ShaderMaterial({
       uniforms: this.uni,
       transparent: true,
       depthWrite: true,
       vertexShader: `#include <common>\n${common}\nvarying vec3 vWP; varying vec3 vN; varying float vFade;
-        void main() { vec3 p = ( modelMatrix * vec4( position, 1.0 ) ).xyz; float d = length( p.xz - cameraPosition.xz ); float dep = -bed( p.xz ); float amp = uW.y * smoothstep( 0.2, 5.0, dep ) * ( 1.0 - smoothstep( 160.0, 420.0, d ) ); vec3 n = vec3( 0.0, 1.0, 0.0 ), o = vec3( 0.0 );
+        void main() { vec3 p = ( modelMatrix * vec4( position, 1.0 ) ).xyz; float d = length( p.xz - cameraPosition.xz ); float dep = -terrainH( p.xz ); float amp = uW.y * smoothstep( 0.2, 5.0, dep ) * ( 1.0 - smoothstep( 160.0, 420.0, d ) ); vec3 n = vec3( 0.0, 1.0, 0.0 ), o = vec3( 0.0 );
           if ( amp > 0.001 ) { o += gerst( p.xz, normalize( vec2( 0.3, -1.0 ) ), 31.0, 0.26 * amp, 1.0, n ); o += gerst( p.xz, normalize( vec2( 0.85, -0.7 ) ), 17.0, 0.13 * amp, 1.0, n ); o += gerst( p.xz, normalize( vec2( -0.5, -1.0 ) ), 9.3, 0.07 * amp, 1.0, n ); o += gerst( p.xz, normalize( vec2( 1.0, 0.25 ) ), 5.1, 0.035 * amp, 1.0, n ); }
           p += o; vWP = p; vN = n; vFade = amp; gl_Position = projectionMatrix * viewMatrix * vec4( p, 1.0 ); }`,
       fragmentShader: `#include <common>\n${common}\nvarying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, uCloudTex, tRefl; uniform float uCloudRot, uRefl; uniform mat4 uReflM; uniform vec3 uShal, uDeep, uAmb;
+        uniform sampler2D uCtl;
+        uniform vec4 uWake;
         vec3 wn( vec2 uv ) { vec2 a = texture2D( uWN, uv ).xy * 2.0 - 1.0; return vec3( a.x, 0.0, a.y ); }
         vec3 skyRefl( vec3 d, float blur ) { d.y = abs( d.y ) + 0.004; d = normalize( d ); vec3 c = texture2D( uSkyTex, skyUV( d ) ).rgb; float el = asin( clamp( d.y, 0.0, 1.0 ) ) * 0.63661977; vec4 cl = texture2D( uCloudTex, vec2( atan( d.z, d.x ) * 0.15915494 + 0.5 + uCloudRot, sqrt( el ) ) ); return c * cl.a + cl.rgb; }
         void main() {
-          vec3 ray = vWP - cameraPosition; float dist = length( ray ); vec3 V = -ray / dist; float dep = max( vWP.y - bed( vWP.xz ), 0.0 );
+          if (textureLod(uCtl, (vWP.xz + ${HALF + 1}.0) / ${HALF * 2}.0, 0.0).a < 0.5) discard;
+          vec3 ray = vWP - cameraPosition; float dist = length( ray ); vec3 V = -ray / dist; float dep = max( vWP.y - terrainH( vWP.xz ), 0.0 );
           vec2 wd = normalize( uWind.xy ); float t = uTime; float calm = mix( 0.55, 1.0, uW.y );
           vec3 n = wn( vWP.xz / 23.0 + wd * t * 0.020 ) * 0.42 + wn( vWP.zx / 9.1 - wd.yx * t * 0.045 ) * 0.40 + wn( vWP.xz / 3.4 + wd * t * 0.09 + 0.3 ) * 0.34 * ( 1.0 - smoothstep( 40.0, 160.0, dist ) ) + wn( vWP.zx / 1.15 + t * 0.12 ) * 0.22 * ( 1.0 - smoothstep( 8.0, 40.0, dist ) );
           n += wn( vWP.xz / 131.0 + wd * t * 0.004 ) * 0.35; float flatK = 1.0 / ( 1.0 + dist * 0.0035 ); float str = ( 0.10 + 0.17 * uW.y ) * calm * ( 0.75 + 0.35 * uWind.z );
@@ -90,6 +94,17 @@ export class Water {
           // 岸线泡沫与浪花
           float fo = 0.0; float nz = texture2D( uNoiseTex, vWP.xz * 0.11 + t * 0.012 ).a, nz2 = texture2D( uNoiseTex, vWP.xz * 0.037 - t * 0.006 ).r; float sw = sin( dep * 2.6 + t * 0.95 + nz2 * 7.0 ) * 0.5 + 0.5; fo = smoothstep( 1.25, 0.0, dep ) * smoothstep( 0.30, 0.85, sw * 0.75 + nz * 0.5 ) + smoothstep( 0.22, 0.0, dep ) * 0.8; fo *= uW.z * smoothstep( 0.0, 0.05, dep );
           float cap = smoothstep( 0.62, 0.9, texture2D( uNoiseTex, vWP.xz * 0.013 + wd * t * 0.008 ).b * 0.6 + gust * 0.5 ) * smoothstep( 0.30, 0.12, nz ) * uW.z * smoothstep( 1.1, 1.5, uWind.z ) * 0.7; fo = clamp( fo + cap, 0.0, 1.0 );
+          // 车轮在水面留下向两侧散开的尾浪，离岸和停下时自然消散。
+          float speed = length(uWake.zw);
+          if (speed > 0.1) {
+            vec2 dir = uWake.zw / speed, rel = uWake.xy - vWP.xz;
+            float back = dot(dir, rel) + 0.7, side = abs(dot(vec2(-dir.y,dir.x), rel));
+            back = max(0.0, back);
+            float crest = abs(side - back * 0.28 + 0.14 * n.x);
+            float wake = (1.0 - smoothstep(0.03, 0.16 + back * 0.045, crest)) * (0.4 + nz);
+            wake *= smoothstep(0.0,0.45,back) * (1.0 - smoothstep(0.4,5.2,back)) * smoothstep(0.2,4.0,speed);
+            fo = clamp(fo + wake, 0., 1.);
+          }
           vec3 col = mix( body, refl, F ); float A = clamp( max( al, F ), 0.0, 1.0 ); A = mix( A, 1.0, smoothstep( 60.0, 400.0, dist ) * smoothstep( 0.3, 1.5, dep ) );
           col = mix( col, vec3( 0.80, 0.86, 0.88 ) * ( sunIr * 0.95 ), fo ); A = max( A, fo * 0.92 ); col += spec * ( 1.0 - fo ); 
           A *= smoothstep( 0.0, 0.06, dep );

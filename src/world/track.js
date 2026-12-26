@@ -1,7 +1,7 @@
 // 赛道：把玩家手绘的控制点变成可骑行的 3D 中心线。
 //  控制点 → 向心 Catmull-Rom → 等距重采样 → 曲率限制 → 自相交检测（自动立交）→ 纵坡限制 → 超高 → 赛车线
 import { clamp, lerp, smooth, mod, catmull, RNG, hypot2, wrapAngle } from '../core/math.js';
-import { SURFACES } from './biomes.js';
+import { BIOMES, SURFACES } from './biomes.js';
 
 const G9 = 9.81;
 const MIN_R = 8.5; // 最小转弯半径（米）
@@ -10,7 +10,7 @@ const TRIM = 12; // 削弯时控制点最多挪动的距离（米）
 export const CLEAR = 5.8; // 立交净空
 
 // ---------- 序列化：路线分享码 ----------
-const BI = ['coast', 'alpine', 'autumn', 'desert', 'spring'],
+const BI = ['coast', 'alpine', 'autumn', 'desert', 'spring', 'fjord', 'meadow', 'lagoon'],
   SU = ['asphalt', 'cobble', 'gravel'],
   TI = ['dawn', 'noon', 'dusk', 'night'],
   WE = ['clear', 'cloudy', 'mist', 'rain'];
@@ -30,6 +30,7 @@ export function defaultDef(o = {}) {
     weather: 'clear',
     laps: 2,
     ramps: true,
+    tunnel: false,
     ...o,
   };
 }
@@ -52,7 +53,7 @@ export function encodeTrack(d) {
   u8(1);
   u8(BI.indexOf(d.biome) | (SU.indexOf(d.surface) << 4));
   u8(TI.indexOf(d.tod) | (WE.indexOf(d.weather) << 4));
-  u8((d.closed ? 1 : 0) | (d.elev ? 2 : 0) | (d.ramps ? 4 : 0));
+  u8((d.closed ? 1 : 0) | (d.elev ? 2 : 0) | (d.ramps ? 4 : 0) | (d.tunnel ? 8 : 0));
   u8(Math.round(d.width * 10));
   u8(d.laps);
   u16(d.seed & 65535);
@@ -122,6 +123,7 @@ export function decodeTrack(code) {
     weather: WE[c2 >> 4] || 'clear',
     closed: !!(f & 1),
     ramps: !!(f & 4),
+    tunnel: !!(f & 8),
   });
   d.width = clamp(u8() / 10, 5, 12);
   d.laps = clamp(u8(), 1, 9);
@@ -731,7 +733,7 @@ export class Track {
       }
       for (let i = 0; i < n; i++) y[i] = (up[i] + dn[i]) / 2;
     };
-    limit(0.085);
+    limit(BIOMES[this.def.biome]?.gradeLimit ?? 0.085);
     this._gauss(y, y, 7);
     // 立交：让一条从另一条上方通过
     // 夹角太小的（例如同一圈描了两遍）架不起桥，当作并线处理
@@ -772,6 +774,7 @@ export class Track {
       const f = Math.round((this.hw + 9) / Math.max(c.sin, 0.35) / ds);
       for (let k = -f; k <= f; k++) if (this.closed || (c.hi + k >= 0 && c.hi + k < n)) this.over[this.i(c.hi + k)] = 1;
     }
+    this._tunnel();
     for (let i = 0; i < n; i++) {
       const a = this.i(i - 1),
         b = this.i(i + 1);
@@ -806,6 +809,40 @@ export class Track {
     this.minY = mn;
     this.maxY = mx;
     this.ascent = asc;
+  }
+  // 只替换最长的一段低跨水桥。洞口避开龙门、立交和急弯，进出洞平滑接回原标高。
+  _tunnel() {
+    if (!BIOMES[this.def.biome]?.water) return;
+    const { n, ds, g0, y, k } = this;
+    const margin = Math.ceil(70 / ds);
+    let first = margin,
+      last = margin,
+      start = margin;
+    for (let i = margin; i < n - margin; i++) {
+      if (
+        g0[i] >= 0 ||
+        y[i] > 4 ||
+        Math.abs(k[i]) > 0.035 ||
+        this.over[i] ||
+        this.crossings.some((c) => Math.hypot(c.x - this.x[i], c.z - this.z[i]) < 28)
+      ) {
+        start = i + 1;
+      } else if (i - start > last - first) {
+        first = start;
+        last = i;
+      }
+    }
+    const length = (last - first) * ds;
+    if (length < 310) return;
+    this.tube = { first, last, length, radius: this.hw + 0.4, wall: 4.5, arch: 2.3, depth: 9 };
+    if (!this.def.tunnel) return;
+    this.tunnel = new Uint8Array(n);
+    this.tunnel.fill(1, first, last);
+    const approach = Math.min(165, length * 0.48);
+    for (let i = first + 1; i < last; i++) {
+      const edge = i - first < last - i ? first : last;
+      y[i] = lerp(y[edge], -this.tube.depth, smooth(0, approach, Math.abs(i - edge) * ds));
+    }
   }
   _mergeClose() {
     const { n, x, z, y } = this;
@@ -956,6 +993,7 @@ export class Track {
     o.bank = L(this.bank);
     o.grade = L(this.grade);
     o.bridge = this.bridge[i];
+    o.tunnel = !!this.tunnel?.[i];
     if (px !== undefined) {
       o.lat = (px - o.x) * -o.tz + (pz - o.z) * o.tx;
     }
@@ -1052,6 +1090,8 @@ export class Track {
       L = this.len;
     this.startS = this.closed ? 0 : Math.min(30, L * 0.1);
     this.finishS = this.closed ? L : L - Math.min(24, L * 0.08);
+    this.drop = this.pos(this.startS).py - this.pos(this.finishS).py;
+    this.splits = this.drop > 100 ? [1 / 3, 2 / 3].map((k) => lerp(this.startS, this.finishS, k)) : [];
     this.ramps = [];
     this.boxes = [];
     this.fish = [];
@@ -1063,7 +1103,7 @@ export class Track {
     const isBr = (s, a, b) => {
       for (let d = a; d <= b; d += 4) {
         const i = this.i(Math.round((s + d) / this.ds));
-        if (this.over[i]) return true;
+        if (this.over[i] || this.tunnel?.[i]) return true;
       }
       return false;
     };

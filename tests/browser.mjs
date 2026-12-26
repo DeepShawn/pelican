@@ -128,6 +128,29 @@ async function race() {
   await p.keyboard.press('Escape');
   await p.waitForSelector('text=继续', { timeout: 5000 });
   ok(await p.evaluate(() => __app.session.paused), 'Esc 暂停');
+  await p.getByRole('button', { name: '设置', exact: true }).click();
+  await p.getByRole('switch', { name: '明信片弹窗' }).click();
+  await p.getByRole('button', { name: '返回', exact: true }).click();
+  const silent = await p.evaluate(() => {
+    const a = __app,
+      S = a.session,
+      s = S.me.sim,
+      c = S.cards[0];
+    c.got = false;
+    s.place(c.s, 0, 4);
+    const before = S.score.cards;
+    S._freeRules();
+    a._card(a.cardQ, S);
+    a.cardQ = null;
+    return (
+      !JSON.parse(localStorage.getItem('tour-de-pelican:settings')).postcardPopup &&
+      !document.querySelector('.pc') &&
+      !a.flash &&
+      S.score.cards > before &&
+      JSON.parse(localStorage.getItem('tour-de-pelican:cards'))[0].title === c.title
+    );
+  });
+  ok(silent, '关闭明信片弹窗后保留设置、计数和照片，不弹窗也不闪光');
 
   // 假装插上一个标准手柄：0 是 A，6 是 LT，7 是 RT
   await p.click('text=继续');
@@ -158,6 +181,43 @@ async function race() {
     '手柄能刹车、踩踏、转向、起跳',
     `${(slow * 3.6).toFixed(0)} → ${(fast * 3.6).toFixed(0)} km/h，右倾 ${((lean * 180) / Math.PI).toFixed(0)}°`,
   );
+  await p.evaluate(() => {
+    navigator.getGamepads = () => [];
+    return __app.go('setup', { mode: 'race' });
+  });
+  await p.getByRole('radio', { name: '速降专项赛' }).click();
+  ok((await p.locator('.downhill .card').count()) === 2, '专项赛只列出两条速降路线');
+  await p.locator('.card').filter({ hasText: '雪线坠海' }).click();
+  await p.getByRole('button', { name: '出发' }).click();
+  await loaded(p, 'downhill');
+  await p.evaluate(() => (__app.session.auto = true));
+  const done = await until(p, "__app.state === 'results'", 260);
+  ok(
+    done &&
+      (await S(p, 'S.splits.length === 2 && S.splits[0] < S.splits[1] && S.splits[1] < me.fin')) &&
+      (await p.locator('.results').textContent()).includes('计时点 2'),
+    '速降完赛，结算显示两个计时点',
+  );
+  await p.click('text=再来一局');
+  await loaded(p, 'downhill');
+  ok(await S(p, '!!S.ghost'), '速降重赛会加载自己的幽灵');
+  await p.evaluate(() => __app.go('setup', { mode: 'free' }));
+  await p.locator('.card').filter({ hasText: '双岛回廊' }).click();
+  const tube = p.getByRole('switch', { name: '水下隧道' });
+  ok((await tube.getAttribute('aria-checked')) === 'false', '双岛回廊默认走桥');
+  await tube.click();
+  await p.getByRole('button', { name: '出发' }).click();
+  await loaded(p, 'free');
+  await p.evaluate(() => {
+    const S = __app.session,
+      t = S.w.track;
+    S.me.sim.place(((t.tube.first + t.tube.last) * t.ds) / 2, 0, 8);
+    S.rig.reset();
+    S.auto = true;
+  });
+  await run(p, 2);
+  await p.evaluate(() => __app.draw(__app.session.cam, 1 / 30));
+  ok(await S(p, 's.gi.tunnel && !s.afloat && s.v > 2 && s.y < -7 && S.cam.position.y < 0'), '隧道内镜头在水下，骑手可正常骑行');
 }
 
 async function editor() {
@@ -194,6 +254,7 @@ async function editor() {
     '用鼠标画一圈，立刻生成闭合路线',
     `${a.n} 个控制点，${(a.len / 1000).toFixed(2)} km`,
   );
+  await p.locator('.epf').scrollIntoViewIfNeeded();
   const e = await p.locator('.epf').boundingBox();
   await p.mouse.move(e.x + e.width * 0.4, e.y + e.height * 0.6);
   await p.mouse.down();
@@ -232,6 +293,17 @@ async function editor() {
     timeout: 90000,
   });
   ok(true, '朋友打开分享链接能看到同一条路线', `${code.length} 个字符`);
+  await freeze(q);
+  await q.evaluate(() => __app.go('editor', { def: __app.tracks.find((e) => e.id === 'lagoon-1').def }));
+  await q.getByRole('switch', { name: '水下隧道' }).click();
+  await q.waitForFunction(() => __app.editor.track?.tunnel);
+  ok(
+    (await q.locator('.bio button').count()) === 8 && (await q.evaluate(() => __app.editor.track.minY)) < -8,
+    '八种地貌可选，编辑器里能开启水下隧道',
+  );
+  await q.keyboard.press('Control+z');
+  await q.waitForFunction(() => __app.editor.track && !__app.editor.track.tunnel);
+  ok((await q.getByRole('switch', { name: '水下隧道' }).getAttribute('aria-checked')) === 'false', '撤销后恢复原桥面');
 }
 
 async function online() {

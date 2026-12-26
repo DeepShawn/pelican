@@ -11,6 +11,7 @@ const SURF = {
   grass: { f: 900, q: 0.4, g: 0.8, cr: 0.15 },
   sand: { f: 1900, q: 0.4, g: 1.0, cr: 0.25 },
   rock: { f: 700, q: 0.5, g: 1.0, cr: 0.6 },
+  water: { f: 1200, q: 0.3, g: 0.8, cr: 0.0 },
 };
 
 export class Audio {
@@ -538,7 +539,7 @@ export class Audio {
     const wv = w.windV || 1;
     this._set(L.aWind, 0.1 * wv, 300 + 160 * Math.sin(this.t * 0.31) + 90 * Math.sin(this.t * 0.83));
     const bx = this.biomeKey,
-      sea = bx === 'coast' ? 1 : bx === 'desert' ? 0 : 0.28;
+      sea = !w.hasWater ? 0 : bx === 'coast' || bx === 'lagoon' ? 1 : 0.28;
     if (sea && (this.seaT = (this.seaT || 0) - dt) < 0) {
       this.seaT = 0.5;
       const p = me.rider.pos;
@@ -548,11 +549,11 @@ export class Audio {
           if (w.terrain.heightAt(p.x + Math.cos(i * 0.524) * R, p.z + Math.sin(i * 0.524) * R) < -0.2) d = Math.min(d, R);
       this.seaV = damp(this.seaV || 0, sea * sat(1 - (d - 20) / 260), 1.2, 0.5);
     }
-    const sv = this.seaV || 0,
+    const sv = sea && !s.gi.tunnel ? this.seaV || 0 : 0,
       wave = 0.55 + 0.45 * Math.sin(this.t * 0.62) * Math.sin(this.t * 0.23 + 1);
     this._set(L.sea, sv * wave * 0.55, 420 + 420 * wave);
     this._set(L.sea2, sv * Math.pow(sat(Math.sin(this.t * 0.62 - 0.7)), 2) * 0.22);
-    const rn = w.wet ? 1 : 0;
+    const rn = w.wet && !s.gi.tunnel ? 1 : 0;
     this._set(L.rain, rn * 0.075);
     this._set(L.rain2, rn * 0.3);
     this._set(L.leaf, bx === 'desert' ? 0 : 0.035 * wv * (0.6 + 0.4 * Math.sin(this.t * 0.5)));
