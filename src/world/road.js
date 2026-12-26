@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { patch } from '../gfx/shared.js';
 import { clamp, RNG } from '../core/math.js';
+import { seaLight, seabedFog } from './underwater.js';
 import { buildTunnel } from './tunnel.js';
 
 const box = (w, h, d, x = 0, y = 0, z = 0) => {
@@ -66,12 +67,13 @@ export function merge(list) {
 }
 
 /** 顶点色 + 顶点材质参数（金属度 / 粗糙度 / 自发光）的通用道具材质 */
-export function propMaterial(o = {}) {
+export function propMaterial({ submerged = false, ...o } = {}) {
   return patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1, ...o }), {
-    key: 'prop' + (o.side || 0),
+    key: 'prop' + (o.side || 0) + submerged,
+    raw: submerged ? seabedFog : null,
     vHead: 'attribute vec3 aMat; varying vec3 vMatP;',
     vBegin: 'vMatP = aMat;',
-    fHead: 'varying vec3 vMatP;',
+    fHead: (submerged ? seaLight : '') + 'varying vec3 vMatP;',
     fRough: 'metalnessFactor = vMatP.x; roughnessFactor = mix( vMatP.y, vMatP.y * 0.45, uWet );',
     fEmissive: 'totalEmissiveRadiance += diffuseColor.rgb * vMatP.z * mix( 0.15, 1.0, uNight );',
   });
@@ -177,7 +179,7 @@ export class Road {
     this._decals();
     this._bridges(texgen);
     this._sides();
-    if (track.tunnel) buildTunnel(this);
+    if (track.tunnel) buildTunnel(this, merge);
     this._gate();
     this._ramps(texgen);
   }
@@ -213,7 +215,7 @@ export class Road {
         polygonOffsetUnits: -2,
       }),
       {
-        key: 'road' + name + tr.closed,
+        key: 'road' + name + tr.closed + !!tr.tunnel,
         uniforms: {
           tA: { value: t.map },
           tN: { value: t.nrm },
@@ -224,6 +226,7 @@ export class Road {
         vHead: 'attribute vec4 aR; varying vec4 vR; varying vec3 vRT;',
         vBegin: 'vR = aR; vRT = normalize( ( modelMatrix * vec4( cross( vec3( 0.0, 1.0, 0.0 ), normal ), 0.0 ) ).xyz + 1e-5 );',
         fHead:
+          (tr.tunnel ? seaLight : '') +
           'uniform sampler2D tA, tN, tA2, tN2; uniform vec4 uR; varying vec4 vR; varying vec3 vRT; vec3 gN2; float gR2, gMark;',
         fColor: /* glsl */ `
         float s = vR.x, lat = vR.y, br = vR.z; float al = abs( lat ); vec3 wp = cameraPosition + vFogRay; float dist = length( vFogRay ); vec2 uv = wp.xz / ${name === 'cobble' ? '2.4' : '1.6'}; ${name === 'cobble' ? 'uv = vec2( lat, s ) / 2.4;' : ''}
@@ -255,15 +258,23 @@ export class Road {
         float cut = smoothstep( uR.x + 0.55, uR.x + 1.25, al + ( mc.r - 0.5 ) * 0.9 + ( ga.a - 0.5 ) * 0.5 ) * ( 1.0 - br ); if ( cut > 0.72 ) discard;
         // 雨天积水。隧道内的地面保留透过拱顶的光影。
         float wet = uWet * (1.0 - vR.w);
-        if (vR.w > 0.0) {
-          vec2 q = wp.xz * 0.18;
-          float glint = abs(texture2D(uNoiseTex, q + uTime * 0.031).g - texture2D(uNoiseTex, q.yx * 1.4 - uTime * 0.022).r);
-          float beam = 1.0 - smoothstep(0.01, 0.085, glint);
-          c *= mix(vec3(1.), vec3(0.48,0.89,1.06) * (0.94 + 0.58 * beam), vR.w);
-        }
         float pud = wet * smoothstep( 0.50, 0.70, mb.g * 0.6 + mb.r * 0.4 - 0.35 * a.a + 0.12 * smoothstep( 0.3, 1.0, al / uR.x ) + 0.09 ) * ( 1.0 - edge ); c *= mix( 1.0, 0.50, wet ); r = mix( r, 0.34, wet * 0.8 ); r = mix( r, 0.045, pud ); nn *= 1.0 - pud * 0.97;
         if ( pud > 0.05 ) { vec2 rp = wp.xz * 3.2; vec2 rc = floor( rp ); vec2 rf = fract( rp ) - 0.5; float ph = fract( h21( rc ) + uTime * ( 0.9 + 0.5 * h21( rc + 3.1 ) ) ); float rr = length( rf + ( h22( rc + floor( uTime + h21( rc ) ) ) - 0.5 ) * 0.4 ); float rw = sin( ( rr - ph * 0.5 ) * 46.0 ) * smoothstep( 0.07, 0.0, abs( rr - ph * 0.5 ) ) * ( 1.0 - ph ); nn += vec3( rf.x, 0.0, rf.y ) / max( rr, 0.05 ) * rw * 0.45 * pud * ( 1.0 - far ); }
         gN2 = nn * ( 1.0 - 0.6 * far ); gR2 = r; diffuseColor.rgb = c * mix( 1.0, n.w, 0.5 );`,
+        fEnd: tr.tunnel
+          ? /* glsl */ `
+          if (vR.w > 0.) {
+            float dive = smoothstep(0., 8.6, -wp.y);
+            float focus = texture2D(uNoiseTex, seaUV(wp) * 0.029 + 0.007*uTime).g;
+            float shafts = smoothstep(0.25,0.7,focus) * (1. - uWet * 0.77);
+            float ripple = caustic(wp) * (1. - far);
+            vec3 cool = vec3(0.24,0.64,0.77) * (0.55 + shafts * (0.82 + 2.25 * ripple));
+            float curb = max(0., uR.x - al);
+            vec3 lamp = vec3(1.,0.68,0.36) * exp(-1.95 * curb) * (0.043 + 0.11 * uNight);
+            vec3 lane = outgoingLight * mix(vec3(1.), cool, dive) * smoothstep(-0.28,0.65,curb);
+            outgoingLight = mix(outgoingLight, lane + lamp * (0.67 + a.a), vR.w);
+          }`
+          : '',
         fRough: 'roughnessFactor = gR2;',
         fNormal: 'normal = normalize( normal + ( viewMatrix * vec4( gN2 * 0.8, 0.0 ) ).xyz );',
         fLight:
@@ -492,7 +503,7 @@ export class Road {
     g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
     g.setIndex(I);
-    const mat = (this.stoneMat = stoneMaterial(t));
+    const mat = (this.stoneMat = stoneMaterial(t, 1, [1, 1, 1], { submerged: !!tr.tunnel }));
     const m = this._add(new THREE.Mesh(g, mat), true);
     m.material.side = THREE.DoubleSide;
     if (piers.length) {
@@ -552,8 +563,9 @@ export class Road {
         const clash = tr.crossings.some((c) => Math.hypot(c.x - tr.x[i], c.z - tr.z[i]) < tr.hw * 2.4) && !tr.over[i];
         const near = clash && !tr.bridge[i];
         if ((R[i] && R[j] && !near) || (tr.bridge[i] && tr.bridge[j])) {
-          rail.push([i, j, side, tr.bridge[i] && tr.bridge[j]]);
           this.railMask[side > 0 ? 1 : 0][i] = 1;
+          if (tr.tunnel?.[i]) continue; // 玻璃下方的连续防撞台替代桥栏，保留原有碰撞范围
+          rail.push([i, j, side, tr.bridge[i] && tr.bridge[j]]);
         }
         if (C[i] && C[j]) curb.push([i, j, side]);
         if (i % 12 === 0 && !R[i] && !tr.bridge[i]) posts.push([i, side]);
@@ -928,13 +940,14 @@ export function uvScale(g, u, v) {
   return g;
 }
 /** 使用程序化材质（开方编码 albedo + 法线包）的通用材质 */
-export function stoneMaterial(t, scale = 1, tint = [1, 1, 1], extra = {}) {
+export function stoneMaterial(t, scale = 1, tint = [1, 1, 1], { submerged = false, ...extra } = {}) {
   return patch(new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, ...extra }), {
-    key: 'texmat' + (extra.vertexColors ? 'v' : ''),
+    key: 'texmat' + (extra.vertexColors ? 'v' : '') + submerged,
     uniforms: { tA: { value: t.map }, tN: { value: t.nrm }, uTn: { value: new THREE.Vector4(...tint, scale) } },
     vHead: 'varying vec2 vU;',
     vBegin: 'vU = uv;',
-    fHead: `uniform sampler2D tA, tN; uniform vec4 uTn; varying vec2 vU; vec4 gT;`,
+    raw: submerged ? seabedFog : null,
+    fHead: `${submerged ? seaLight : ''} uniform sampler2D tA, tN; uniform vec4 uTn; varying vec2 vU; vec4 gT;`,
     fColor:
       'vec2 uq = vU * uTn.w; vec4 ta = texture2D( tA, uq ); gT = texture2D( tN, uq ); diffuseColor.rgb *= ta.rgb * ta.rgb * uTn.rgb * mix( 1.0, gT.w, 0.6 ) * mix( 1.0, 0.6, uWet );',
     fRough: 'roughnessFactor = mix( gT.z, 0.4, uWet * 0.7 );',

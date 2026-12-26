@@ -236,6 +236,45 @@ async function race() {
   await run(p, 2);
   await p.evaluate(() => __app.draw(__app.session.cam, 1 / 30));
   ok(await S(p, 's.gi.tunnel && !s.afloat && s.v > 2 && s.y < -7 && S.cam.position.y < 0'), '隧道内镜头在水下，骑手可正常骑行');
+  const reef = await p.evaluate(() => {
+    const { w, cam } = __app.session,
+      t = w.track;
+    const find = (name) => w.road.group.getObjectByName(name);
+    const glass = find('tunnel-glass'),
+      fish = find('shoal');
+    const result = {
+      layers:
+        glass.material.transparent &&
+        !glass.material.depthWrite &&
+        fish.material.depthWrite &&
+        glass.renderOrder > w.water.mesh.renderOrder &&
+        find('limestone').count > 0,
+      count: 0,
+      outside: true,
+      moving: false,
+    };
+    // 固定镜头采样完整的游动周期，圆弧上的鱼群应留在玻璃外。
+    const initial = fish.instanceMatrix.array.slice(12, 15);
+    for (let time = 0; time <= 56; time += 2) {
+      w.road.updateReef(time, cam);
+      for (const mesh of [fish, find('manta')]) {
+        const data = mesh.instanceMatrix.array;
+        for (let i = 0; i < mesh.count; i++) {
+          const k = 16 * i + 12,
+            y = data[k + 1];
+          const pos = t.locate(data[k], data[k + 2]);
+          result.count++;
+          result.outside &&= y < 0 && (Math.abs(pos.lat) > t.tube.radius + 0.5 || y > pos.y + t.tube.wall + t.tube.arch + 0.35);
+        }
+      }
+      if (fish.count && Math.hypot(fish.instanceMatrix.array[12] - initial[0], fish.instanceMatrix.array[14] - initial[2]) > 0.1)
+        result.moving = true;
+    }
+    w.road.updateReef(w.time, cam);
+    return result;
+  });
+  ok(reef.layers, '水面、礁石和鱼先渲染，透明玻璃保留背后的实景');
+  ok(reef.count > 0 && reef.moving && reef.outside, '鱼群游动时保持在水面下和玻璃外', reef.count + ' 次采样');
   const pier = await p.evaluate(() => {
     const w = __app.world,
       t = w.track;
