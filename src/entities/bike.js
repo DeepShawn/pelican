@@ -1,8 +1,10 @@
-// 自行车：按真实车架几何建模（单位米，前方为 -Z）。三种车型共用传动与车轮，车架 / 车把 / 附件不同。
-// 所有零件带顶点色与材质参数，车漆颜色由 uniform 决定，因此每辆车只有 7~8 次绘制调用。
+// 载具以米为单位，前方为 -Z。三款自行车与四款机车共用车轮基准和转向机构。
+// 零件使用顶点色与材质参数合批，换漆只需更新 uniform。机车分车架、车把与两轮四次绘制，喷焰另计。
 import * as THREE from 'three';
 import { TAU, lerp, clamp } from '../core/math.js';
 import { patch } from '../gfx/shared.js';
+import { MOTORS, validBike } from '../game/motors.js';
+import { motorFrame, motorFork, motorWheel, exhaustPlumes } from './motor.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 export const GEO = {
@@ -21,7 +23,7 @@ export const AXIS = GEO.hBot.clone().sub(GEO.hTop).normalize();
 export const BIKES = {
   road: {
     name: '疾风公路',
-    desc: '气动车架，巡航最快',
+    desc: '气动车架，擅长公路巡航',
     tire: 0.0125,
     grip: V(0.186, 0.815, -0.425),
     stats: { speed: 5, grip: 3, accel: 4, off: 1 },
@@ -59,6 +61,9 @@ export const BIKES = {
     turn: 1.04,
   },
 };
+for (const [key, spec] of Object.entries(MOTORS)) {
+  BIKES[key] = { ...spec, motor: true, grip: V(...spec.bar) };
+}
 export const PAINTS = [
   { name: '鹈鹕黄', a: [0.86, 0.46, 0.02], b: [0.03, 0.04, 0.05] },
   { name: '海湾蓝', a: [0.012, 0.16, 0.42], b: [0.82, 0.84, 0.86] },
@@ -955,7 +960,9 @@ const cache = {};
 const geo = (k, f) => cache[k] || (cache[k] = f());
 export class Bike {
   constructor(type = 'road', paint = 0) {
-    this.type = type;
+    this.type = type = validBike(type);
+    const spec = BIKES[type];
+    this.motor = !!spec.motor;
     const g = (this.group = new THREE.Group());
     this.uni = {
       uA: { value: new THREE.Vector3(...PAINTS[paint].a) },
@@ -990,38 +997,41 @@ export class Bike {
       m.castShadow = m.receiveShadow = true;
       return m;
     };
-    this.frame = M('frame' + type, () => frameGeo(type));
+    this.frame = M('frame' + type, () => (this.motor ? motorFrame(new PB(), type, spec) : frameGeo(type)));
     g.add(this.frame);
     this.steerPivot = new THREE.Group();
     this.steerPivot.position.copy(GEO.hTop);
     g.add(this.steerPivot);
-    this.steer = M('steer' + type, () => steerGeo(type));
+    this.steer = M('steer' + type, () => (this.motor ? motorFork(new PB(), type, spec) : steerGeo(type)));
     this.steer.position.copy(GEO.hTop).negate();
     this.steerPivot.add(this.steer);
-    this.wf = M('wheel' + type, () => wheelGeo(type));
+    this.wf = this.motor ? M('wheelf' + type, () => motorWheel(new PB(), spec, true)) : M('wheel' + type, () => wheelGeo(type));
     this.wf.position.copy(GEO.front).sub(GEO.hTop);
     this.steerPivot.add(this.wf);
-    this.wr = M('wheel' + type, () => wheelGeo(type));
+    this.wr = this.motor ? M('wheelr' + type, () => motorWheel(new PB(), spec, false)) : M('wheel' + type, () => wheelGeo(type));
     this.wr.position.copy(GEO.rear);
     g.add(this.wr);
-    this.crank = M('crank' + type, () => crankGeo(type));
-    this.crank.position.copy(GEO.bb);
-    g.add(this.crank);
-    this.pedals = [M('pedal', pedalGeo), M('pedal', pedalGeo)];
-    this.pedals.forEach((p) => g.add(p));
-    this.chU = { uS: { value: 0 } };
-    const cm = (this.cmat = patch(new THREE.MeshStandardMaterial({ color: 0x9a9a9c, metalness: 0.95, roughness: 0.34 }), {
-      key: 'chain',
-      uniforms: this.chU,
-      vHead: 'varying vec2 vU;',
-      vBegin: 'vU = uv;',
-      fHead: 'varying vec2 vU; uniform float uS;',
-      fColor:
-        'float ck = fract( ( vU.x + uS ) / 0.0127 ); float md = 1.0 - smoothstep( 0.30, 0.36, length( vec2( ( ck - 0.5 ) * 1.6, vU.y * 0.55 ) ) ); diffuseColor.rgb *= mix( 0.10, 1.0, md );',
-    }));
-    this.chain = new THREE.Mesh(geo('chain', chainGeo), cm);
-    this.chain.castShadow = true;
-    g.add(this.chain);
+    if (type === 'nitro') g.add((this.plumes = exhaustPlumes()));
+    if (!this.motor) {
+      this.crank = M('crank' + type, () => crankGeo(type));
+      this.crank.position.copy(GEO.bb);
+      g.add(this.crank);
+      this.pedals = [M('pedal', pedalGeo), M('pedal', pedalGeo)];
+      this.pedals.forEach((p) => g.add(p));
+      this.chU = { uS: { value: 0 } };
+      const cm = (this.cmat = patch(new THREE.MeshStandardMaterial({ color: 0x9a9a9c, metalness: 0.95, roughness: 0.34 }), {
+        key: 'chain',
+        uniforms: this.chU,
+        vHead: 'varying vec2 vU;',
+        vBegin: 'vU = uv;',
+        fHead: 'varying vec2 vU; uniform float uS;',
+        fColor:
+          'float ck = fract( ( vU.x + uS ) / 0.0127 ); float md = 1.0 - smoothstep( 0.30, 0.36, length( vec2( ( ck - 0.5 ) * 1.6, vU.y * 0.55 ) ) ); diffuseColor.rgb *= mix( 0.10, 1.0, md );',
+      }));
+      this.chain = new THREE.Mesh(geo('chain', chainGeo), cm);
+      this.chain.castShadow = true;
+      g.add(this.chain);
+    }
     this.grip = BIKES[type].grip;
     this.q = new THREE.Quaternion();
     this.ax = AXIS.clone().negate();
@@ -1040,17 +1050,24 @@ export class Bike {
     this.steerPivot.quaternion.setFromAxisAngle(this.ax, steer);
     this.wr.rotation.x = -wheel;
     this.wf.rotation.x = -(wheelF ?? wheel);
-    this.crank.rotation.x = -crank;
-    this.chU.uS.value = (crank * 0.0535) % 12.7;
-    const L = GEO.crank,
-      B = GEO.bb;
-    for (const s of [1, -1]) {
-      const a = -crank,
-        y = -s * L;
-      const p = s > 0 ? this.pedR : this.pedL;
-      p.set(s * GEO.q, B.y + y * Math.cos(a), B.z + y * Math.sin(a));
-      const m = this.pedals[s > 0 ? 1 : 0];
-      m.position.copy(p);
+    if (this.motor) {
+      const ev = this.type === 'electric';
+      this.pedR.set(ev ? 0.145 : 0.177, ev ? 0.301 : 0.278, ev ? -0.117 : 0.016);
+      this.pedL.copy(this.pedR);
+      this.pedL.x *= -1;
+    } else {
+      this.crank.rotation.x = -crank;
+      this.chU.uS.value = (crank * 0.0535) % 12.7;
+      const L = GEO.crank,
+        B = GEO.bb;
+      for (const s of [1, -1]) {
+        const a = -crank,
+          y = -s * L;
+        const p = s > 0 ? this.pedR : this.pedL;
+        p.set(s * GEO.q, B.y + y * Math.cos(a), B.z + y * Math.sin(a));
+        const m = this.pedals[s > 0 ? 1 : 0];
+        m.position.copy(p);
+      }
     }
     for (const s of [1, -1]) {
       const p = s > 0 ? this.gripR : this.gripL;
@@ -1062,6 +1079,11 @@ export class Bike {
   }
   dispose() {
     this.mat.dispose();
-    this.cmat.dispose();
+    this.cmat?.dispose();
+    if (this.plumes) {
+      this.plumes.dispose();
+      this.plumes.geometry.dispose();
+      this.plumes.material.dispose();
+    }
   }
 }

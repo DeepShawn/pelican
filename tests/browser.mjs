@@ -96,6 +96,60 @@ async function race() {
   await screen(p, 'home');
   ok(true, '打开后直接进入首页');
   await freeze(p);
+  await p.click('text=车库');
+  await screen(p, 'garage');
+  const garage = p.locator('.garage .bikes button');
+  ok((await garage.count()) === 7, '车库同时保留三款自行车和四款动力车');
+  for (const [name, bike] of [
+    ['摩托车', 'moto'],
+    ['电动车', 'electric'],
+    ['涡轮摩托车', 'turbo'],
+    ['氮气加速摩托车', 'nitro'],
+  ]) {
+    await garage.filter({ has: p.getByText(name, { exact: true }) }).click();
+    ok(
+      await S(p, `s.bikeKey === '${bike}' && me.rider.bike.type === s.bikeKey && s.bike.motor && !me.rider.bike.crank`),
+      `${name}预览与动力模型同步`,
+    );
+  }
+  await p.evaluate(() => __app.go('setup', { mode: 'free' }));
+  const vehicle = p.getByLabel('载具', { exact: true });
+  ok((await vehicle.inputValue()) === 'nitro', '选路线页沿用车库选中的氮气加速摩托车');
+  await p.evaluate(() => __app.ride({ mode: 'free', def: __app.world.def }));
+  await loaded(p, 'free');
+  await p.keyboard.down('KeyW');
+  await p.keyboard.down('ShiftLeft');
+  await run(p, 1);
+  await p.keyboard.up('ShiftLeft');
+  await p.keyboard.up('KeyW');
+  ok(
+    (await S(p, 's.sprinting && s.charge < .75 && s.stamina === 100 && me.rider.bike.plumes.visible')) &&
+      (await p.textContent('.power')).includes('氮气喷射'),
+    'Shift 喷射，喷焰和氮气表同步',
+  );
+  await run(p, 0.2);
+  ok(await S(p, '!s.sprinting && !me.rider.bike.plumes.visible'), '松手时关闭喷焰');
+  await p.evaluate(() => {
+    __app.input.touch.active = true;
+    __app.input.touch.thr = 1;
+    __app.hud.show();
+  });
+  const bolt = p.locator('.tb.spr');
+  await bolt.hover();
+  await p.mouse.down();
+  await run(p, 0.2);
+  await p.mouse.up();
+  ok(
+    (await S(p, 's.sprinting && s.charge < .65')) && (await bolt.getAttribute('aria-label')) === '氮气喷射',
+    '触屏闪电键也能启动喷射',
+  );
+  await p.evaluate(() => {
+    __app.input.touch.active = false;
+    return __app.go('setup', { mode: 'free' });
+  });
+  await vehicle.selectOption('road');
+  ok(await S(p, "s.bikeKey === 'road' && !!me.rider.bike.crank"), '出发前可换回自行车');
+  await p.evaluate(() => __app.go('home'));
   await p.click('text=竞速');
   await screen(p, 'setup');
   ok((await p.locator('.setup canvas').count()) >= 3, '选路线页列出内置路线');

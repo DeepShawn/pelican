@@ -1,6 +1,7 @@
 // 内置路线。控制点单位为米；其余字段见 track.js 的 defaultDef。
 import { defaultDef, randomTrack } from './track.js';
 import { clamp } from '../core/math.js';
+import { MOTORS } from '../game/motors.js';
 
 const T = (id, name, note, o) => ({ id, note, def: defaultDef({ name, ...o }) });
 
@@ -367,8 +368,9 @@ export const TRACKS = [
 export const DOWNHILL = TRACKS.filter((t) => t.id === 'meadow-1' || t.id === 'fjord-1');
 
 /** 按弯道限速与坡度估算熟练玩家骑完一圈的秒数 */
-function lapTime(t, downhill = false) {
+function lapTime(t, downhill = false, motor) {
   let s = 0;
+  const speeds = motor ? t.motorVmax : t.vmax;
   for (let i = 0; i < t.n; i++) {
     const run = Math.min((i + 1) * t.ds, t.finishS) - Math.max(i * t.ds, t.startS);
     if (run <= 0) continue;
@@ -377,15 +379,20 @@ function lapTime(t, downhill = false) {
     // 内置速降沿用原奖牌标准。自定义路线可能接近平路，从平路巡航速度开始估算。
     if (downhill && t.def.drop == null) pace = 20 - g * 42;
     else if (downhill && g < 0) pace = 12.6 - g * 110;
-    s += (run * Math.hypot(1, g)) / Math.min(t.vmax[i] * 0.93, pace);
+    if (motor) {
+      // 机车主要受弯道和动力限制，陡坡滑行仍可以超过平路巡航速度。
+      const cruise = motor.limit * 0.88 * (1 - clamp(g * 1.45, -0.2, 0.55));
+      pace = downhill && g < 0 ? Math.max(cruise, pace) : cruise;
+    }
+    s += (run * Math.hypot(1, g)) / Math.min(speeds[i] * 0.93, pace);
   }
   return s;
 }
 /** 计时赛的奖牌时间 [金, 银, 铜] */
-export function medalTimes(t, laps, downhill = false) {
+export function medalTimes(t, laps, downhill = false, bike) {
   const distance = t.finishS - t.startS;
   const start = !downhill ? 3 : t.def.drop == null ? 17 : clamp(distance / 120, 5, 17);
-  const ref = lapTime(t, downhill) * (t.closed ? laps : 1) + start;
+  const ref = lapTime(t, downhill, MOTORS[bike]) * (t.closed ? laps : 1) + start;
   return [ref * 0.94, ref, ref * (downhill ? 1.13 : 1.08)];
 }
 

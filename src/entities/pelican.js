@@ -1861,14 +1861,15 @@ export class Pelican {
       if (o < 0.5) {
         P[fi].copy(grip);
         P[fi].y += 0.022;
+        const flatBar = bike.motor || bike.type === 'gravel';
         const ax =
           bike.type === 'road'
             ? _x.set(0.1 * sd, 0.42, -0.9)
-            : bike.type === 'gravel'
+            : flatBar
               ? _x.set(0.965 * sd, 0.09, 0.24)
               : _x.set(0.02 * sd, 0.05, 0.999);
-        ax.multiplyScalar(sd * (bike.type === 'gravel' ? sd : bike.type === 'road' ? 1 : -1)).normalize();
-        _y.set(sd * (bike.type === 'gravel' ? 0 : 0.35), 1, 0);
+        ax.multiplyScalar(sd * (flatBar ? sd : bike.type === 'road' ? 1 : -1)).normalize();
+        _y.set(sd * (flatBar ? 0 : 0.35), 1, 0);
         _z.crossVectors(ax, _y).normalize();
         _y.crossVectors(_z, ax);
         Q[fi].setFromRotationMatrix(_m.makeBasis(ax, _y, _z));
@@ -1885,8 +1886,9 @@ export class Pelican {
         fo = B['foo' + K2],
         to = B['toe' + K2];
       this._child(h);
+      if (bike.motor) P[h].x += sd * 0.04;
       const ang = cr + (sd > 0 ? 0 : Math.PI);
-      let fp = 0.1 + 0.24 * Math.sin(ang + 0.5) * (0.5 + 0.5 * eff) - 0.1 * tk;
+      let fp = bike.motor ? 0.04 : 0.1 + 0.24 * Math.sin(ang + 0.5) * (0.5 + 0.5 * eff) - 0.1 * tk;
       const ped = sd > 0 ? bike.pedR : bike.pedL;
       const FT = this._ft || (this._ft = V());
       const la = st.legs || 0;
@@ -1897,7 +1899,9 @@ export class Pelican {
         .add(ped);
       if (la > 0) FT.lerp(_a.set(sd * (0.13 + 0.05 * Math.sin(t * 9 + sd)), 0.4 + 0.06 * Math.sin(t * 11 + sd * 2), 0.26), la);
       const KN = this._kn || (this._kn = V());
-      ik(P[h], FT, L1, L2, _y.set(sd * 0.1, 0.1, 1), KN);
+      // 固定脚踏时让膝盖绕开油箱与电池舱。
+      const pole = bike.motor ? _y.set(sd, 0.1, 0.64) : _y.set(sd * 0.1, 0.1, 1);
+      ik(P[h], FT, L1, L2, pole, KN);
       const ld = this._ld || (this._ld = V());
       ld.subVectors(KN, P[h]);
       legQ(ld, _z.set(0, 0.35, 1).clone(), Q[h]);

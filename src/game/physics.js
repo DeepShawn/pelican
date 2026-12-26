@@ -2,6 +2,7 @@
 // 约定：yaw 正为左转；k、lat、steer 正为右；lean 正为向右倾。
 import { clamp, lerp, damp, sat, smooth, wrapAngle, TAU } from '../core/math.js';
 import { BIKES, GEO } from '../entities/bike.js';
+import { driveForce, validBike } from './motors.js';
 
 export const G9 = 9.81;
 const MASS = 84;
@@ -33,8 +34,7 @@ export function slopeAt(g, fx, fz) {
 export class Sim {
   constructor(world, o = {}) {
     this.world = world;
-    this.bike = BIKES[o.bike || 'road'];
-    this.bikeKey = o.bike || 'road';
+    this.setBike(o.bike);
     this.id = o.id ?? 0;
     this.skill = o.power || 1;
     this.gi = {};
@@ -131,6 +131,14 @@ export class Sim {
     this.lastS = this.safeS = this.s;
     this.returning = false;
   }
+  setBike(key) {
+    this.bikeKey = validBike(key);
+    this.bike = BIKES[this.bikeKey];
+    this.charge = 1;
+    this.pressure = this.rechargeDelay = 0;
+    this.sprinting = this.depleted = false;
+    this.cadence = 0;
+  }
   _resetBike(v) {
     const tx = -Math.sin(this.yaw),
       tz = -Math.cos(this.yaw);
@@ -141,6 +149,8 @@ export class Sim {
     this.w = 0;
     this.v = v;
     this.speedRate = 0;
+    this.pressure = 0;
+    this.sprinting = false;
     this.lean = this.leanV = this.st = this.yr = this.steerVis = 0;
     this.slip = this.wrong = this.cut = this.open = this.rampT = this.flapT = this.hopT = 0;
     this.air = false;
@@ -244,6 +254,8 @@ export class Sim {
     this.crashDir = dir;
     this.stats.crash++;
     this.boost = 0;
+    this.pressure = 0;
+    this.sprinting = false;
     this.emit('crash', { kind, v: this.v });
   }
 
@@ -288,12 +300,13 @@ export class Sim {
     // ---------- 纵向 ----------
     const grade = this.air ? 0 : slopeAt(gi, fx, fz);
     const scale = Math.hypot(1, grade);
-    let thr = clamp(inp.throttle || 0, 0, 1);
     const brk = clamp(inp.brake || 0, 0, 1);
+    const thr = brk > 0.1 ? 0 : clamp(inp.throttle || 0, 0, 1);
+    const mass = B.motor ? 77 + B.mass : MASS;
     this.thr = thr;
     if (this.stamina <= 0.5) this.tired = true;
     if (this.stamina > 28) this.tired = false;
-    const spr = !!inp.sprint && !this.tired && thr > 0.1 && !this.air && this.stamina > 0;
+    const spr = !B.motor && !!inp.sprint && !this.tired && thr > 0.1 && !this.air && this.stamina > 0;
     this.sprinting = spr;
     // 跟在别人身后省力，体力恢复更快
     const rest = this.air ? 0 : T.regen * (1 + 0.8 * this.draft);
@@ -303,32 +316,37 @@ export class Sim {
       100,
     );
     this.tuck = damp(this.tuck, (inp.tuck || (thr === 0 && v > 9 && !brk)) && !spr ? 1 : 0, 4, dt);
-    const P =
-      (spr ? T.sprint : T.power * (1 + 0.2 * sat(grade * 10) + 1.25 * (1 - smooth(3.5, 9.5, v)))) *
-      thr *
-      this.skill *
-      (this.blown > 0 ? 0.45 : 1);
     let F = 0;
-    if (!this.air) F = Math.min(P / Math.max(v, 2.3), 300 * thr * (spr ? 1.35 : 1));
-    if (this.boost > 0) F += 330 * sat(this.boost * 3);
+    if (B.motor) {
+      F = driveForce(this, dt, v, thr, brk, !!inp.sprint);
+      F = Math.min(F, mass * G9 * S.mu * B.mu * (1 - 0.2 * wet));
+    } else if (!this.air) {
+      const P =
+        (spr ? T.sprint : T.power * (1 + 0.2 * sat(grade * 10) + 1.25 * (1 - smooth(3.5, 9.5, v)))) *
+        thr *
+        this.skill *
+        (this.blown > 0 ? 0.45 : 1);
+      F = Math.min(P / Math.max(v, 2.3), 300 * thr * (spr ? 1.35 : 1));
+    }
+    if (this.boost > 0) F += 330 * (mass / MASS) * sat(this.boost * 3);
     const cda = lerp(T.cda, T.tuckCda, this.tuck) * B.cda * (1 - 0.4 * this.draft) + this.open * 0.16;
     // 阻力方向与速度相反，腾空时同样作用于下落分量。
     const drag = 0.5 * densityAt(altitude) * cda * (this.air ? Math.hypot(v, this.vy) : v);
     F -= drag * u;
     if (this.air) {
-      this.vy *= 1 - (drag / MASS) * dt;
-      w *= 1 - (drag / MASS) * dt;
+      this.vy *= 1 - (drag / mass) * dt;
+      w *= 1 - (drag / mass) * dt;
     }
     if (this.afloat) F -= 3.2 * u * Math.abs(u);
     const roll = this.air ? 0 : S.off ? lerp(S.roll, 0.012, 0.0) * B.off : S.roll * B.roll;
-    F -= (MASS * gravity * roll * Math.sign(u) * sat(Math.abs(u) * 2)) / scale;
+    F -= (mass * gravity * roll * Math.sign(u) * sat(Math.abs(u) * 2)) / scale;
     const downhill = -gravity * (grade / scale);
-    F += MASS * downhill;
+    F += mass * downhill;
     const mu = S.mu * B.mu * (1 - 0.2 * wet) * (this.boost > 0 ? 1.06 : 1);
-    let aL = F / MASS;
+    const aL = F / mass;
     let brA = 0;
     // 极陡的自定义坡也能刹停，附加制动力仅用于抵消超出制动余量的重力。
-    if (!this.air && brk > 0) brA = brk * Math.max(T.brake * mu * G9, Math.abs(downhill) + 1.5);
+    if (!this.air && brk > 0) brA = brk * Math.max((B.motor ? 0.85 : T.brake) * mu * G9, Math.abs(downhill) + 1.5);
     const du = aL * dt,
       u0 = u;
     u += du;
@@ -544,13 +562,13 @@ export class Sim {
       ? damp(this.pitch, clamp(Math.atan2(this.vy, Math.max(this.v, 3)) * 0.8, -0.5, 0.6), 4, dt)
       : damp(this.pitch, Math.atan(g2), 16, dt);
     const dev = clamp(this.v / 1.5, 2.1, 9.8),
-      cad = thr > 0.05 && !this.air ? Math.min(this.v / dev + (spr ? 0.45 : 0), 2.3) * TAU : 0;
+      cad = !B.motor && thr > 0.05 && !this.air ? Math.min(this.v / dev + (spr ? 0.45 : 0), 2.3) * TAU : 0;
     this.cadence = damp(this.cadence, cad, thr > 0.05 ? 7 : 5, dt);
     this.crank += this.cadence * dt;
     this.wheel += (this.u * dt) / GEO.R;
     const rb = this.air ? 0 : S.bump * (S.off ? B.off : 1) * sat(this.v / 9);
     this.bump = damp(this.bump, rb, 10, dt);
-    this.effort = spr ? 1 : thr * lerp(0.35, 0.75, sat(grade * 9));
+    this.effort = B.motor ? 0.1 * thr : spr ? 1 : thr * lerp(0.35, 0.75, sat(grade * 9));
     // ---------- 里程 ----------
     this.stats.dist += this.v * dt;
     this.stats.top = Math.max(this.stats.top, this.v);

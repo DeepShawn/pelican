@@ -466,6 +466,18 @@ claude-share {
   color: var(--ink2);
   font-size: 13px;
 }
+.vehicle {
+  min-height: 40px;
+  max-width: 60%;
+  padding: 6px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  color: var(--ink);
+  background: var(--card);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
 .seg {
   display: inline-flex;
   flex-wrap: wrap;
@@ -906,6 +918,15 @@ textarea::placeholder {
 .garage .note i {
   font-style: italic;
 }
+.chosen {
+  float: right;
+  font: 600 14px/1.7 var(--body);
+  color: var(--ink2);
+}
+.chosen::before {
+  content: '已选 · ';
+  font-weight: 400;
+}
 .bikes {
   grid-template-columns: 1fr;
 }
@@ -918,7 +939,13 @@ textarea::placeholder {
   gap: 2px 14px;
 }
 .bikes b {
+  display: flex;
+  align-items: center;
+  gap: 7px;
   font: 22px/1.15 var(--disp);
+}
+.bikes b svg {
+  flex: none;
 }
 .bikes small {
   grid-column: 1;
@@ -947,6 +974,19 @@ textarea::placeholder {
   height: 7px;
   background: linear-gradient(90deg, var(--ink) calc(var(--v) * 100%), rgba(16, 36, 44, 0.16) 0);
   transform: skewX(-12deg);
+}
+@media (max-width: 390px), (max-height: 480px) and (max-width: 740px) {
+  .bikes b {
+    font-size: 18px;
+    gap: 4px;
+  }
+  .bikes button {
+    padding: 8px;
+    column-gap: 7px;
+  }
+  .bikes dl {
+    grid-template-columns: auto 48px;
+  }
 }
 .sw {
   display: flex;
@@ -1837,6 +1877,44 @@ kbd {
 .sta.boost i {
   background: #7fe0ff;
 }
+.power {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 224px;
+  margin: 5px 0 3px auto;
+  padding: 3px 8px;
+  background: rgba(16, 36, 44, 0.78);
+  border-radius: 5px;
+  font-size: 13px;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  color: #91ebff;
+  text-shadow: none;
+}
+.power span {
+  flex: 1;
+  margin: 0 7px;
+  background: rgba(255, 255, 255, 0.21);
+  transform: skewX(-12deg);
+}
+.power i {
+  display: block;
+  background: currentColor;
+  height: 6px;
+  transform-origin: left;
+}
+.power.active {
+  color: #74ffd0;
+}
+.power.empty {
+  color: #ffad88;
+}
+.is-touch .power {
+  width: 150px;
+  margin: 4px auto 2px;
+  font-size: 12px;
+}
 @keyframes blink {
   50% {
     opacity: 0.45;
@@ -2100,6 +2178,14 @@ kbd {
   right: 100px;
   bottom: 6px;
 }
+.tb.spr[data-action] {
+  flex-direction: column;
+}
+.tb.spr[data-action]::after {
+  content: attr(data-action);
+  font-size: 11px;
+  font-weight: 600;
+}
 .tb.brk {
   right: 74px;
   bottom: 82px;
@@ -2318,6 +2404,14 @@ kbd {
   }
   .is-touch .sta {
     width: 104px;
+  }
+  .is-touch .power {
+    width: 122px;
+    padding: 2px 5px;
+    font-size: 11px;
+  }
+  .is-touch .power span {
+    margin: 0 4px;
   }
   .is-touch .gr {
     font-size: 13px;

@@ -1,5 +1,6 @@
 // 本地存档：设置、外观、我的路线、计时纪录、明信片。localStorage 不可用时退回内存。
 import { encodeTrack, decodeTrack } from '../world/track.js';
+import { isMotor, validBike } from '../game/motors.js';
 const mem = {};
 const K = 'tour-de-pelican:';
 const get = (k, d) => {
@@ -41,7 +42,7 @@ export const store = {
     put(k, this[k]);
   },
   /** 路线指纹：同一条路线（不含名字）的纪录归到一起 */
-  key(def, laps, mode) {
+  key(def, laps, mode, bike = this.me.bike) {
     const s = encodeTrack({ ...def, name: '' });
     let a = 7,
       b = 13;
@@ -49,7 +50,9 @@ export const store = {
       a = (a * 31 + s.charCodeAt(i)) >>> 0;
       b = (b * 131 + s.charCodeAt(i)) >>> 0;
     }
-    return `${a.toString(36)}${b.toString(36)}x${laps}${mode === 'downhill' ? '-dh' : ''}`;
+    // 保留原有单车成绩。机车按车型分别存储计时、速降纪录和幽灵。
+    const suffix = (mode === 'trial' || mode === 'downhill') && isMotor(bike) ? '-' + bike : '';
+    return `${a.toString(36)}${b.toString(36)}x${laps}${mode === 'downhill' ? '-dh' : ''}${suffix}`;
   },
   routes() {
     return get('routes', [])
@@ -110,3 +113,4 @@ export const store = {
     );
   },
 };
+store.me.bike = validBike(store.me.bike);

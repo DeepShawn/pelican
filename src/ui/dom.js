@@ -30,6 +30,11 @@ export const clear = (e) => {
 export const $ = (s, r = document) => r.querySelector(s);
 
 const P = {
+  moto: '<circle cx="5" cy="16" r="3.5"/><circle cx="19" cy="16" r="3.5"/><path d="M5 16l4-6h5l2-2 3 8M12 5h3l1.5 4M3 9l6 1 3 6H5M12 16l4.5-6"/>',
+  electric:
+    '<circle cx="5" cy="17" r="3"/><circle cx="19" cy="17" r="3"/><path d="M2 12h6l2 5h4l3-6 2 6M17 11l-2-6h3M10 2 6 7h4l-2 4"/>',
+  turbo: '<path d="M21 12a9 9 0 1 0-9 9h9v-5h-9a4 4 0 1 1 4-4z"/><path d="m12 8 2-4m-5 5L6 6m2 6-4 1m6 3-2 4m7-11 4-2"/>',
+  nitro: '<path d="m15 3 6 3m-3-1-2 3m-4-2 7 4-6 11q-1 2-4 0l-4-2q-2-1-1-3zM9 11l7 4m-10 1 6 4M2 8h3m-1-4h5"/>',
   bike: '<circle cx="5.6" cy="16.4" r="4.1"/><circle cx="18.4" cy="16.4" r="4.1"/><path d="M5.6 16.4 9 9.6h6.4l3 6.8M9 9.6l3 6.8H5.6M12 16.4l3.4-6.8L14.4 6.6h2.8M7.4 7.4h3.2"/>',
   flag: '<path d="M5 21V3.6M5 4.4h14l-2.8 4.3L19 13H5M9.6 4.4V13M14.2 4.4V13M5 8.7h11.2"/>',
   people:
