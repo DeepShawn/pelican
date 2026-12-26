@@ -775,6 +775,7 @@ class App {
   }
   draw(cam, dt) {
     this.renderer.info.reset();
+    this.world?.road.updateCaustics?.(this.renderer, cam);
     this.post.render(this.scene, cam, dt, this.session.sunScreen());
   }
   /** 明信片：把镜头摆到能同时拍下骑手与景物的位置，渲染一帧后裁成 3:2 */

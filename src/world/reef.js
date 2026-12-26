@@ -524,4 +524,5 @@ export function buildReef(road) {
     vegetation(cam.position, frustum);
     fish(time, cam.position, frustum);
   };
+  return bounds;
 }

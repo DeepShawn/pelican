@@ -5,6 +5,7 @@ import { G } from '../gfx/shared.js';
 import { Bike, GEO } from './bike.js';
 import { TUNE } from '../game/physics.js';
 import { Pelican } from './pelican.js';
+import { lightRider } from '../world/tunnel.js';
 
 const _e = new THREE.Euler(0, 0, 0, 'YXZ'),
   _v = new THREE.Vector3(),
@@ -96,6 +97,7 @@ export class Rider {
   }
   attach(world) {
     world.group.add(this.root);
+    if (world.track.tunnel) this.updateLight = lightRider(this.root, world.track);
     return this;
   }
   gulp() {
@@ -149,6 +151,7 @@ export class Rider {
     this.pos.set(x, y + Math.max(0, bn), z);
     this.yaw = yaw;
     this.root.position.copy(this.pos);
+    this.updateLight?.(s.gi, this.pos.y);
     const stand = s.sprinting && !s.air ? 1 : 0;
     this.sway = damp(this.sway, stand ? Math.sin(s.crank) * 0.085 : 0, 12, dt);
     const spin = s.spinVis || 0;

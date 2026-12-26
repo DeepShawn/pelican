@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { patch } from '../gfx/shared.js';
 import { clamp, RNG } from '../core/math.js';
-import { seaLight, seabedFog } from './underwater.js';
+import { seaLight, seabedFog, tunnelLight } from './underwater.js';
 import { buildTunnel } from './tunnel.js';
 
 const box = (w, h, d, x = 0, y = 0, z = 0) => {
@@ -223,11 +223,16 @@ export class Road {
           tA2: { value: g2.map },
           tN2: { value: g2.nrm },
           uR: { value: new THREE.Vector4(hw, tr.len, tr.startS, tr.finishS) },
+          ...(tr.tunnel && {
+            uSpan: { value: new THREE.Vector2(tr.tube.first * tr.ds, tr.tube.spanScale) },
+            uBike: { value: (this.bikePosition = new THREE.Vector3(0, 1e4, 0)) },
+            uForward: { value: (this.bikeDirection = new THREE.Vector2()) },
+          }),
         },
         vHead: 'attribute vec4 aR; varying vec4 vR; varying vec3 vRT;',
         vBegin: 'vR = aR; vRT = normalize( ( modelMatrix * vec4( cross( vec3( 0.0, 1.0, 0.0 ), normal ), 0.0 ) ).xyz + 1e-5 );',
         fHead:
-          (tr.tunnel ? seaLight : '') +
+          (tr.tunnel ? tunnelLight + 'uniform vec2 uSpan; uniform vec3 uBike; uniform vec2 uForward;' : '') +
           'uniform sampler2D tA, tN, tA2, tN2; uniform vec4 uR; varying vec4 vR; varying vec3 vRT; vec3 gN2; float gR2, gMark;',
         fColor: /* glsl */ `
         float junction = smoothstep(0., 1., -vR.w); float s = vR.x, lat = vR.y, br = vR.z; float al = abs( lat ); vec3 wp = cameraPosition + vFogRay; float dist = length( vFogRay ); vec2 uv = wp.xz / ${name === 'cobble' ? '2.4' : '1.6'}; ${name === 'cobble' ? 'if (junction < 0.5) uv = vec2( lat, s ) / 2.4;' : ''}
@@ -269,15 +274,20 @@ export class Road {
         fEnd: tr.tunnel
           ? /* glsl */ `
           if (vR.w > 0.) {
-            float dive = smoothstep(0., 8.6, -wp.y);
-            float focus = texture2D(uNoiseTex, seaUV(wp) * 0.029 + 0.007*uTime).g;
-            float shafts = smoothstep(0.25,0.7,focus) * (1. - uWet * 0.77);
-            float ripple = caustic(wp) * (1. - far);
-            vec3 cool = vec3(0.24,0.64,0.77) * (0.55 + shafts * (0.82 + 2.25 * ripple));
-            float curb = max(0., uR.x - al);
-            vec3 lamp = vec3(1.,0.68,0.36) * exp(-1.95 * curb) * (0.043 + 0.11 * uNight);
-            vec3 lane = outgoingLight * mix(vec3(1.), cool, dive) * smoothstep(-0.28,0.65,curb);
-            outgoingLight = mix(outgoingLight, lane + lamp * (0.67 + a.a), vR.w);
+            float section = (s - uSpan.x) * uSpan.y;
+            float curb = max(0., uR.x-al);
+            vec3 lane = filteredSun(wp, outgoingLight, gSolarDirect);
+            lane *= 0.47 + 0.53*smoothstep(0.,0.7,curb);
+            lane += tunnelLamps(diffuseColor.rgb,section,curb,0.);
+            // 轮胎下的接触暗部由车身在路面的实际投影决定，起跳后淡出。
+            vec3 delta = wp - uBike;
+            float along = dot(delta.xz,uForward);
+            float across = dot(delta.xz,vec2(-uForward.y,uForward.x));
+            float tyre = min(abs(along+0.4),abs(along-0.5));
+            float contact = exp(-120.*across*across - 34.*tyre*tyre);
+            float ambient = exp(-6.*across*across - 1.7*along*along);
+            lane *= 1. - (0.46*contact + 0.28*ambient) * (1.-smoothstep(0.04,0.52,abs(delta.y)));
+            outgoingLight = mix(outgoingLight,lane,vR.w);
           }`
           : '',
         fRough: 'roughnessFactor = gR2;',

@@ -1085,6 +1085,10 @@ export class Session {
       inp = this.app.input,
       g = this._ground();
     const inside = me.sim.gi.tunnel;
+    if (this.w.road.bikePosition) {
+      this.w.road.bikePosition.copy(me.rider.pos);
+      this.w.road.bikeDirection.set(-Math.sin(me.rider.yaw), -Math.cos(me.rider.yaw));
+    }
     this.w.road.updateGuide?.(me.sim.s, me.sim.onRoad && !this.orbit && this.mode !== 'demo' && this.phase !== 'done');
     this.rig.tunnel = inside ? this.w.track : null;
     if (this.amb) this.amb.mesh.visible = !inside;

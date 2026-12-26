@@ -23,6 +23,7 @@ export const G = {
   uShadeTex: { value: whiteTex }, // R 地形日照 G 树冠阴影 B 天空可见度
   uShadeXf: { value: new THREE.Vector4(1 / 2048, 0.5, 90, 0) }, // 1/世界边长, 偏移, 级联外距离
   uNoiseTex: { value: greyTex },
+  uCausticAtlas: { value: blackTex },
   uCloudSh: { value: new THREE.Vector4(0, 0.5, 0, 0) }, // 云影强度 / 覆盖 / 偏移 xy
   uWet: { value: 0 },
   uNight: { value: 0 },
@@ -190,6 +191,7 @@ THREE.ShaderChunk.shadowmap_pars_fragment = THREE.ShaderChunk.shadowmap_pars_fra
     src.slice(0, a) +
     /* glsl */ `
 float gSunVis = 1.0;
+vec3 gSolarDirect = vec3(0.);
 #if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )
   DirectionalLight directionalLight = directionalLights[ 0 ];
   getDirectionalLightInfo( directionalLight, directLight );
@@ -201,6 +203,8 @@ float gSunVis = 1.0;
   #endif
   directLight.color *= gSunVis;
   RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
+  // 保留方向光在材质上的贡献，水体消光和折射不作用在后续车灯上。
+  gSolarDirect = reflectedLight.directDiffuse + reflectedLight.directSpecular;
   #ifdef USE_FOG
     if ( uNight > 0.01 ) { // 夜间：路灯光池（烘焙在远影贴图 A 通道）+ 玩家车灯
       vec3 sunSave = directLight.color, dirSave = directLight.direction, nwp = cameraPosition + vFogRay;

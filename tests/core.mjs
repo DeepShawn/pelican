@@ -421,6 +421,13 @@ console.log('分享码');
       Math.max(...under.grade.map(Math.abs)) < 0.14,
     '默认走桥，开启水下隧道后分享码保留下潜路线与可骑坡度',
   );
+  const tube = under.tube;
+  ok(
+    Number.isInteger(tube.spans) &&
+      Math.abs(tube.length / tube.spans - 12) < 0.25 &&
+      Math.abs(tube.length * tube.spanScale - tube.spans * 12) < 1e-6,
+    '拱架和灯光沿整段隧道均匀对齐，间隔接近 12 米',
+  );
   const dry = TRACKS.find((e) => e.id === 'meadow-1').def;
   const t = new Track({ ...dry, tunnel: true }, BIOMES.meadow.make(dry.seed));
   ok(!t.tunnel && t.minY > 0, '未跨水的路线不会生成隧道');
