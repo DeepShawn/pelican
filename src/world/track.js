@@ -754,7 +754,7 @@ export class Track {
     const n = this.n,
       w = [];
     for (let k = -r; k <= r; k++) w.push(Math.exp(-(k * k) / (r * r * 0.45)));
-    const out = new Float32Array(n);
+    const out = src instanceof Float64Array ? new Float64Array(n) : new Float32Array(n);
     for (let i = 0; i < n; i++) {
       let s = 0,
         t = 0;
@@ -900,39 +900,8 @@ export class Track {
     limit(custom ? 0.08 : (BIOMES[this.def.biome]?.gradeLimit ?? 0.085));
     this._gauss(y, y, 7);
     if (custom) this._descent();
-    // 立交：让一条从另一条上方通过
-    // 夹角太小的（例如同一圈描了两遍）架不起桥，当作并线处理
-    const cr = this.crossings
-      .filter((c) => c.sin > 0.26)
-      .map((c) => {
-        let a = c.a,
-          b = c.b;
-        // 端点固定标高，贴近计时门的交叉口抬高中间路段。
-        if (custom && (a * ds < this.startS + 75 || b * ds > this.finishS - 75)) {
-          if (a * ds > this.startS + 75) [a, b] = [b, a];
-        } else if (y[a] > y[b]) [a, b] = [b, a];
-        return { ...c, lo: a, hi: b };
-      });
-    this.crossings = cr;
-    for (let it = 0; it < 5; it++) {
-      let worst = 0;
-      for (const c of cr) {
-        if (custom && y[c.lo] > y[c.hi] + CLEAR) [c.lo, c.hi] = [c.hi, c.lo];
-        const need = CLEAR - (y[c.hi] - y[c.lo]);
-        if (need <= 0.05) continue;
-        worst = Math.max(worst, need);
-        const flat = Math.round((this.hw + 7) / Math.max(c.sin, 0.35) / ds),
-          L = Math.round(Math.max(56, need * 17) / ds);
-        for (let k = -L - flat; k <= L + flat; k++) {
-          if (!this.closed && (c.hi + k < 0 || c.hi + k >= n)) continue;
-          const i = this.i(c.hi + k),
-            d = Math.abs(k) <= flat ? 0 : (Math.abs(k) - flat) / L;
-          const pin = custom ? smooth(2 * ds, 68, Math.min(i * ds - this.startS, this.finishS - i * ds)) : 1;
-          y[i] += (need + 0.25) * (1 - smooth(0, 1, d)) * pin;
-        }
-      }
-      if (!worst) break;
-    }
+    const natural = this.crossings.length ? y.slice() : null;
+    this._approaches(custom);
     if (!custom) {
       limit(0.125);
       this._gauss(y, y, 3);
@@ -942,7 +911,23 @@ export class Track {
         this._gauss(y, y, 2);
       }
     }
-    for (const c of cr) {
+    this._junctions(custom, natural);
+    if (custom && this.junctions.length) {
+      // 起终点被涂进同一片平交区时，有限的路基放不下整段落差。
+      // 和超陡坡一样，只压缩场景高度，保留两道门之间的实际海拔差。
+      const a = this.startS / ds,
+        b = this.finishS / ds;
+      const h = (i) => y[i] + (this.altitude?.[i] || 0);
+      const start = lerp(h(Math.floor(a)), h(Math.ceil(a)), a % 1);
+      const extra = this.def.drop - (start - h(n - 1));
+      if (Math.abs(extra) > Number.EPSILON * Math.max(1, start) * 4) {
+        this.altitude ||= new Float64Array(n);
+        const first = Math.ceil(a),
+          last = Math.floor(b);
+        for (let i = 0; i < last; i++) this.altitude[i] += extra * Math.min(1, (last - i) / (last - first));
+      }
+    }
+    for (const c of this.crossings) {
       const f = Math.round((this.hw + 9) / Math.max(c.sin, 0.35) / ds);
       for (let k = -f; k <= f; k++) if (this.closed || (c.hi + k >= 0 && c.hi + k < n)) this.over[this.i(c.hi + k)] = 1;
     }
@@ -988,6 +973,16 @@ export class Track {
         gap = 0;
       } else gap++;
     }
+    // 平交口用连续路基承托，避免多座短桥的桥台和栏杆横在另一条车道上。
+    if (this.junctions.length) {
+      const pad = Math.ceil(12 / ds);
+      for (let i = 0; i < n; i++)
+        if (this.junction[i])
+          for (let k = -pad; k <= pad; k++) {
+            const j = this.i(i + k);
+            if (!this.over[j] && !this.tunnel?.[j]) this.bridge[j] = 0;
+          }
+    }
     let mn = 1e9,
       mx = -1e9;
     for (let i = 0; i < n; i++) {
@@ -1013,6 +1008,181 @@ export class Track {
       this.rideLength += Math.hypot(run, rise);
     }
   }
+  // 每座桥只相对未架桥的路面求一次抬升。重合的引桥取包络，绝不把前一座桥的
+  // 高度再当作下一座的地面，否则密集交叉会把整圈路反复抬高。
+  _approaches(custom) {
+    const { n, ds, y, crossings } = this;
+    if (!crossings.length) return;
+    const rise = new Float32Array(n),
+      lower = new Uint8Array(n);
+    const canLift = (i) => !custom || (i * ds > this.startS + 70 && i * ds < this.finishS - 70);
+    for (const c of crossings) {
+      let { a, b } = c;
+      if (y[a] > y[b]) [a, b] = [b, a];
+      if (!canLift(b) && canLift(a) && y[b] - y[a] < 0.5) [a, b] = [b, a];
+      c.lo = a;
+      c.hi = b;
+      lower[a] = 1;
+    }
+    for (const { lo, hi, sin } of crossings) {
+      const need = CLEAR + 0.25 - (y[hi] - y[lo]);
+      if (need <= 0 || sin < 0.26 || !canLift(hi)) continue;
+      const flat = Math.ceil((this.hw + 7) / Math.max(sin, 0.35) / ds);
+      const run = Math.ceil(Math.max(56, need * 17) / ds);
+      // 桥面两头要有空间回到下穿道路。没有足够引坡的交叉留给平交处理。
+      const room = flat + Math.ceil(need / 0.12 / ds);
+      let blocked = false;
+      for (let k = -room; k <= room; k++)
+        if (lower[this.i(hi + k)]) {
+          blocked = true;
+          break;
+        }
+      if (blocked) continue;
+      for (let k = -flat - run; k <= flat + run; k++) {
+        const i = this.i(hi + k);
+        const pin = custom ? smooth(2 * ds, 68, Math.min(i * ds - this.startS, this.finishS - i * ds)) : 1;
+        rise[i] = Math.max(rise[i], need * (1 - smooth(flat, flat + run, Math.abs(k))) * pin);
+      }
+    }
+    for (let i = 0; i < n; i++) y[i] += rise[i];
+  }
+
+  // 按限坡后的实际高差分层。净空不足的交叉共享路面，不能留下半层高的横墙。
+  _junctions(custom, natural) {
+    const { n, y } = this;
+    this.junctions = [];
+    this.junction = new Uint8Array(n);
+    if (!this.crossings.length) return;
+    const base = y.slice();
+    // 平交影响到旁边的引桥时重新核验。每轮只会把不合格的立交降为平交。
+    for (;;) {
+      const bridges = [];
+      for (const c of this.crossings) {
+        if (y[c.lo] > y[c.hi]) [c.lo, c.hi] = [c.hi, c.lo];
+        if (y[c.hi] - y[c.lo] >= CLEAR - 0.45) bridges.push(c);
+        else this.junctions.push(c);
+      }
+      if (bridges.length === this.crossings.length) return;
+      this.crossings = bridges;
+      this._levelJunctions(base, natural, custom);
+      if (!bridges.length) return;
+    }
+  }
+
+  _levelJunctions(base, natural, custom) {
+    const { n, ds, y, junction } = this;
+    const parent = Int32Array.from({ length: n }, (_, i) => i);
+    function root(i) {
+      while (parent[i] !== i) {
+        parent[i] = parent[parent[i]];
+        i = parent[i];
+      }
+      return i;
+    }
+    // 把交叉口覆盖的两段路合成一个高度节点。多条路交于同一点也只计算一次。
+    for (const { a, b, sin } of this.junctions) {
+      const r = Math.ceil((2 * this.hw + 2.2) / Math.max(0.32, sin) / ds) + 1;
+      const id = root(a);
+      for (const arm of [a, b])
+        for (let k = -r - 3; k <= r + 3; k++) {
+          const i = this.i(arm + k);
+          parent[root(i)] = id;
+          if (Math.abs(k) <= r) junction[i] = 1;
+        }
+    }
+    const count = new Int32Array(n),
+      height = new Float64Array(n);
+    const edges = Array.from({ length: n }, () => []);
+    for (let i = 0; i < n; i++) {
+      const a = root(i),
+        b = root(this.i(i + 1));
+      height[a] += junction[i] || !this.crossings.length ? natural[i] : base[i];
+      count[a]++;
+      if (a !== b) {
+        edges[a].push(b);
+        edges[b].push(a);
+      }
+    }
+    const nodes = [];
+    for (let i = 0; i < n; i++)
+      if (count[i]) {
+        height[i] /= count[i];
+        nodes.push(i);
+      }
+    // 顺着路网传播纵坡上下界。只收紧已知界限，结果始终在原始高度范围内。
+    let step = ds * 0.12;
+    if (custom) for (let i = 1; i < n; i++) step = Math.max(step, Math.abs(natural[i] - natural[i - 1]));
+    const envelope = (sign) => {
+      const h = height.slice(),
+        queue = nodes.slice(),
+        waiting = new Uint8Array(n).fill(1);
+      for (let k = 0; k < queue.length; k++) {
+        const a = queue[k];
+        waiting[a] = 0;
+        for (const b of edges[a])
+          if ((h[b] - h[a]) * sign > step + 1e-7) {
+            h[b] = h[a] + sign * step;
+            if (!waiting[b]) {
+              queue.push(b);
+              waiting[b] = 1;
+            }
+          }
+      }
+      return h;
+    };
+    const up = envelope(1),
+      down = envelope(-1);
+    // 计时门若靠近平交口，在路网节点上约束高度。沿单条车道逐点混合会把同一
+    // 个路口重新撕成两层。广度优先搜索给出各节点到两门的最短路程及可用高差。
+    const gateOverlap = custom && junction.some((v, i) => v && (i * ds < this.startS + 68 || i * ds > this.finishS - 68));
+    if (gateOverlap) {
+      const reach = (from, to) => {
+        const d = new Float64Array(n).fill(Infinity),
+          q = [];
+        for (let i = from; i <= to; i++) {
+          const a = root(i);
+          if (d[a] === 0) continue;
+          d[a] = 0;
+          q.push(a);
+        }
+        for (let k = 0; k < q.length; k++) {
+          const a = q[k];
+          for (const b of edges[a])
+            if (!Number.isFinite(d[b])) {
+              d[b] = d[a] + step;
+              q.push(b);
+            }
+        }
+        return d;
+      };
+      const a = this.startS / ds,
+        first = Math.floor(a),
+        last = Math.floor(this.finishS / ds) - 3;
+      const from = reach(Math.max(0, first - 3), Math.ceil(a) + 3),
+        to = reach(last, n - 1);
+      const finish = natural[n - 1],
+        start = lerp(natural[first], natural[first + 1], a - first);
+      let available = start - finish;
+      for (let i = last; i < n; i++) available = Math.min(available, from[root(i)]);
+      const high = finish + available;
+      for (const i of nodes) {
+        const low = Math.max(high - from[i], finish - to[i]);
+        const top = Math.min(high + from[i], finish + to[i]);
+        up[i] = down[i] = clamp((up[i] + down[i]) / 2, low, top);
+      }
+    }
+    for (let i = 0; i < n; i++) {
+      const a = root(i);
+      y[i] = (up[a] + down[a]) * 0.5;
+    }
+    this._gauss(y, y, 3);
+    if (custom && !gateOverlap)
+      for (let i = 0; i < n; i++) {
+        const pin = smooth(2 * ds, 68, Math.min(i * ds - this.startS, this.finishS - i * ds));
+        y[i] = lerp(base[i], y[i], pin);
+      }
+  }
+
   // 只替换最长的一段低跨水桥。洞口避开龙门、立交和急弯，进出洞平滑接回原标高。
   _tunnel() {
     if (!BIOMES[this.def.biome]?.water) return;
@@ -1027,6 +1197,7 @@ export class Track {
         y[i] > 4 ||
         Math.abs(k[i]) > 0.035 ||
         this.over[i] ||
+        this.junction[i] ||
         this.crossings.some((c) => Math.hypot(c.x - this.x[i], c.z - this.z[i]) < 28)
       ) {
         start = i + 1;
@@ -1059,14 +1230,24 @@ export class Track {
       if (!map.has(k)) map.set(k, []);
       map.get(k).push(i);
     }
-    const isX = (i, j) =>
-      this.crossings.some((c) => {
-        const d = (a, b) => {
-          const g = Math.abs(a - b);
-          return this.closed ? Math.min(g, n - g) : g;
-        };
-        return Math.min(d(i, c.a) + d(j, c.b), d(i, c.b) + d(j, c.a)) < 46;
-      });
+    // 只查这一段附近的交叉，避免每个贴近的采样点都扫描全部立交。
+    const near = Array.from({ length: n }, () => []);
+    for (const c of this.crossings)
+      for (const a of [c.a, c.b]) {
+        const b = a === c.a ? c.b : c.a;
+        for (let k = -45; k <= 45; k++) {
+          const i = this.i(a + k);
+          near[i].push(b, 46 - Math.abs(k));
+        }
+      }
+    const isX = (i, j) => {
+      const l = near[i];
+      for (let k = 0; k < l.length; k += 2) {
+        const d = Math.abs(j - l[k]);
+        if ((this.closed ? Math.min(d, n - d) : d) < l[k + 1]) return true;
+      }
+      return false;
+    };
     for (let it = 0; it < 4; it++) {
       const t = Float32Array.from(y);
       let hit = false;
@@ -1102,6 +1283,14 @@ export class Track {
     const t = new Float32Array(this.n);
     for (let i = 0; i < this.n; i++) t[i] = clamp(this.k[i] * 3.4, -0.11, 0.11) * (this.over[i] ? 0.5 : 1);
     this._gauss(t, this.bank, 7);
+    for (let i = 0; i < this.n; i++)
+      if (this.junction[i]) {
+        this.bank[i] = 0;
+        for (const dir of [-1, 1])
+          if (!this.junction[this.i(i + dir)]) {
+            for (let k = 1; k <= 5; k++) this.bank[this.i(i + dir * k)] *= smooth(0, 6, k);
+          }
+      }
   }
 
   _grid() {
@@ -1115,6 +1304,25 @@ export class Track {
   }
 
   // ---------- 查询 ----------
+  // 急弯和近乎平行的下穿路段也要避开桥墩，不能只检查两条中心线的交点。
+  pierBlocked(i) {
+    const { x, z, y, cell, map } = this;
+    const cx = Math.floor(x[i] / cell),
+      cz = Math.floor(z[i] / cell);
+    const r = this.hw + 3.4;
+    for (let a = cx - 1; a <= cx + 1; a++)
+      for (let b = cz - 1; b <= cz + 1; b++) {
+        const list = map.get((a + 4096) * 16384 + b + 4096);
+        if (!list) continue;
+        for (const j of list) {
+          if (y[j] >= y[i] - 1.05) continue;
+          const delta = Math.abs(j - i);
+          if ((this.closed ? Math.min(delta, this.n - delta) : delta) * this.ds < 2 * r) continue;
+          if ((x[i] - x[j]) ** 2 + (z[i] - z[j]) ** 2 < r * r) return true;
+        }
+      }
+    return false;
+  }
   /** 在 (x,z) 附近找最近的路段；hint 为上次的索引（浮点）。yRef 用来区分立交上下层 */
   locate(px, pz, hint = -1, out = {}, yRef = null) {
     const { n, x, z } = this;
@@ -1198,6 +1406,8 @@ export class Track {
     o.grade = L(this.grade);
     o.roadGrade = L(this.roadGrade);
     o.bridge = this.bridge[i];
+    o.junction = !!this.junction[i];
+    o.over = !!this.over[i];
     o.tunnel = !!this.tunnel?.[i];
     if (px !== undefined) {
       o.lat = (px - o.x) * -o.tz + (pz - o.z) * o.tx;
@@ -1206,7 +1416,7 @@ export class Track {
   }
   /** 路面高度（含超高与路拱） */
   deckY(o) {
-    return o.y - o.lat * Math.tan(o.bank) - 0.012 * Math.abs(o.lat);
+    return o.y - o.lat * Math.tan(o.bank) - (o.junction ? 0 : 0.012 * Math.abs(o.lat));
   }
   pos(s, lat = 0, o = {}) {
     this.at(s / this.ds, undefined, undefined, o);
@@ -1310,7 +1520,7 @@ export class Track {
     const isBr = (s, a, b) => {
       for (let d = a; d <= b; d += 4) {
         const i = this.i(Math.round((s + d) / this.ds));
-        if (this.over[i] || this.tunnel?.[i]) return true;
+        if (this.over[i] || this.junction[i] || this.tunnel?.[i]) return true;
       }
       return false;
     };

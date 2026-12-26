@@ -125,8 +125,17 @@ export class Sim {
     this.z = o.pz;
     this.y = o.py;
     this.yaw = Math.atan2(-o.tx, -o.tz);
-    this.vx = o.tx * v;
-    this.vz = o.tz * v;
+    this.gi.fi = o.fi;
+    this.gi.water = false;
+    this._resetBike(v);
+    this.lastS = this.safeS = this.s;
+    this.returning = false;
+  }
+  _resetBike(v) {
+    const tx = -Math.sin(this.yaw),
+      tz = -Math.cos(this.yaw);
+    this.vx = tx * v;
+    this.vz = tz * v;
     this.vy = 0;
     this.u = v;
     this.w = 0;
@@ -141,23 +150,67 @@ export class Sim {
     this.crash = 0;
     this.crashKind = '';
     this.spin = 0;
-    this.gi.fi = o.fi;
-    this.gi.water = false;
     this.world.ground(this.x, this.z, this.y + 0.3, this.gi);
     this.y = this.gi.gy;
     this.onRoad = this.gi.on;
     this.afloat = this.gi.water;
     this.surf = this.gi.surfKey;
     this.s = this.gi.s;
-    this.lat = lat;
-    this.lastS = this.s;
-    this.pitch = Math.atan(this.gi.gx * o.tx + this.gi.gz * o.tz);
-    this.slopeScale = Math.hypot(1, slopeAt(this.gi, o.tx, o.tz));
+    this.lat = this.gi.lat;
+    this.pitch = Math.atan(this.gi.gx * tx + this.gi.gz * tz);
+    this.slopeScale = Math.hypot(1, slopeAt(this.gi, tx, tz));
     this.vx /= this.slopeScale;
     this.vz /= this.slopeScale;
     this.vy = this.gi.gx * this.vx + this.gi.gz * this.vz;
-    this.safeS = this.s;
     this.offT = 0;
+  }
+  returnTarget() {
+    const t = this.world.track,
+      g = this.gi;
+    // 比赛中抄近道到另一段路不能计分，指回仍有效的里程点。
+    if (!this.free && this.cut > 0) return t.pos(this.lastS, 0, (this._target ||= {}));
+    if (this.onRoad) return null;
+    if (!g.bridge || Math.abs(g.y - this.y) < 1.3) return g;
+    // 桥下不能垂直上桥，沿两个方向找较近的桥头。
+    let best = Infinity;
+    for (const dir of [-1, 1]) {
+      for (let k = 1; k < t.n; k++) {
+        const i = t.i(g.i + dir * k);
+        if (t.bridge[i]) continue;
+        const d = Math.hypot(t.x[i] - this.x, t.z[i] - this.z);
+        if (d < best) {
+          best = d;
+          t.at(i, undefined, undefined, (this._target ||= {}));
+        }
+        break;
+      }
+    }
+    return best < Infinity ? this._target : g;
+  }
+  // 只在树干旁扶正车身。保留实际停车点、有效里程和手动回赛道的安全点。
+  _standUp() {
+    const W = this.world,
+      g = this.gi;
+    this.y = g.gy;
+    const target = this.returnTarget() || g;
+    const heading = Math.atan2(this.x - target.x, this.z - target.z);
+    // 优先面朝路面，前方有另一棵树时，逐步向左右转到可以起步的方向。
+    for (let j = 0; j < 16; j++) {
+      const a = heading + ((j % 2 ? 1 : -1) * Math.ceil(j / 2) * Math.PI) / 8;
+      const dx = -Math.sin(a),
+        dz = -Math.cos(a);
+      if (![0.5, 1.2, 1.9].some((d) => W.hit(this.x + dx * d, this.z + dz * d, GEO.R + 0.1, this.y))) {
+        this.yaw = a;
+        break;
+      }
+    }
+    this._resetBike(0);
+    this.ox = this.x;
+    this.oy = this.y;
+    this.oz = this.z;
+    this.oyaw = this.yaw;
+    this.ghostT = 1.5;
+    this.emit('standUp');
   }
   respawn() {
     const s = this.safeS,
@@ -187,6 +240,7 @@ export class Sim {
     this.crashT0 = this.crash = kind === 'water' ? 1.7 : 1.9;
     this.crashV = this.v;
     this.crashKind = kind;
+    this.returning = kind === 'tree';
     this.crashDir = dir;
     this.stats.crash++;
     this.boost = 0;
@@ -457,9 +511,14 @@ export class Sim {
         this.x += nx * depth;
         this.z += nz * depth;
         if (nv > 0) {
-          if (nv > 5.2) this.doCrash('hit', 1);
+          if (nv > 5.2) this.doCrash(h.tree ? 'tree' : 'hit', 1);
           this.vx += nx * nv * 1.35;
           this.vz += nz * nv * 1.35;
+          if (this.crashKind === 'tree') {
+            // 树干挡住车轮，即使高速俯冲也只在碰撞这一侧短距离滑倒。
+            this.vx = nx * 3;
+            this.vz = nz * 3;
+          }
           this.emit('bonk', { nv });
         }
         W.ground(this.x, this.z, this.y + 0.35, gi);
@@ -509,7 +568,10 @@ export class Sim {
       this.cut = 0;
     } else this.cut = (this.cut || 0) + dt;
     if (gi.on && !this.air) {
-      if (valid) this.safeS = this.s;
+      if (valid) {
+        this.safeS = this.s;
+        if (!this.crash) this.returning = false;
+      }
       this.offT = 0;
     } else if (!gi.on) this.offT += dt;
     const dir = nfx * gi.tx + nfz * gi.tz;
@@ -573,14 +635,19 @@ export class Sim {
   _crashStep(dt) {
     this.crash -= dt;
     const W = this.world;
-    const f = Math.exp(-(this.crashKind === 'water' ? 3.5 : 1.9) * dt);
+    const tree = this.crashKind === 'tree';
+    const f = Math.exp(-(tree ? 5 : this.crashKind === 'water' ? 3.5 : 1.9) * dt);
     this.vx *= f;
     this.vz *= f;
     const nx = this.x + this.vx * dt,
       nz = this.z + this.vz * dt;
     const gi = this.gi;
     W.ground(nx, nz, this.y + 0.35, gi);
-    if (!(gi.rail && Math.abs(gi.lat) > gi.rail && Math.abs(gi.lat) < gi.rail + 0.95) && gi.gy - this.y < 0.5) {
+    if (
+      !(gi.rail && Math.abs(gi.lat) > gi.rail && Math.abs(gi.lat) < gi.rail + 0.95) &&
+      gi.gy - this.y < 0.5 &&
+      !(tree && (gi.water || W.hit(nx, nz, GEO.R, gi.gy)))
+    ) {
       this.x = nx;
       this.z = nz;
     } else W.ground(this.x, this.z, this.y + 0.35, gi);
@@ -606,7 +673,8 @@ export class Sim {
     this.stamina = Math.min(100, this.stamina + 10 * dt);
     if (this.crash <= 0) {
       this.crash = 0;
-      this.respawn();
+      if (tree) this._standUp();
+      else this.respawn();
     }
   }
 }

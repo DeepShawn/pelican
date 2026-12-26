@@ -179,6 +179,7 @@ export class Road {
     this._decals();
     this._bridges(texgen);
     this._sides();
+    if (track.junctions.length) this._directions();
     if (track.tunnel) buildTunnel(this, merge);
     this._gate();
     this._ramps(texgen);
@@ -229,7 +230,7 @@ export class Road {
           (tr.tunnel ? seaLight : '') +
           'uniform sampler2D tA, tN, tA2, tN2; uniform vec4 uR; varying vec4 vR; varying vec3 vRT; vec3 gN2; float gR2, gMark;',
         fColor: /* glsl */ `
-        float s = vR.x, lat = vR.y, br = vR.z; float al = abs( lat ); vec3 wp = cameraPosition + vFogRay; float dist = length( vFogRay ); vec2 uv = wp.xz / ${name === 'cobble' ? '2.4' : '1.6'}; ${name === 'cobble' ? 'uv = vec2( lat, s ) / 2.4;' : ''}
+        float junction = smoothstep(0., 1., -vR.w); float s = vR.x, lat = vR.y, br = vR.z; float al = abs( lat ); vec3 wp = cameraPosition + vFogRay; float dist = length( vFogRay ); vec2 uv = wp.xz / ${name === 'cobble' ? '2.4' : '1.6'}; ${name === 'cobble' ? 'if (junction < 0.5) uv = vec2( lat, s ) / 2.4;' : ''}
         vec4 a = texture2D( tA, uv ), n = texture2D( tN, uv ); vec4 mb = texture2D( uNoiseTex, wp.xz * 0.043 ), mc = texture2D( uNoiseTex, wp.xz * 0.23 ), md = texture2D( uNoiseTex, vec2( lat * 0.31, s * 0.012 ) );
         float far = smoothstep( 12.0, 60.0, dist ); vec4 a2 = texture2D( tA, uv * 0.171 ); a = mix( a, a2, far * 0.7 );
         vec3 c = a.rgb * a.rgb; vec3 nn = vec3( n.x * 2.0 - 1.0, 0.0, n.y * 2.0 - 1.0 ); float r = n.z; gMark = 0.0;
@@ -237,7 +238,7 @@ export class Road {
           isA
             ? /* glsl */ `
         c *= 1.18; c *= 0.80 + 0.42 * mb.r + 0.16 * ( md.g - 0.5 );
-        float tk = exp( -pow( ( al - uR.x * 0.48 ) / 0.62, 2.0 ) ); c *= 1.0 - 0.13 * tk; r -= 0.07 * tk;          // 轮迹磨光
+        float tk = exp( -pow( abs( al - uR.x * 0.48 ) / 0.62, 2.0 ) ); c *= 1.0 - 0.13 * tk; r -= 0.07 * tk;          // 轮迹磨光
         float pch = step( 0.80, h21( vec2( floor( s / 17.0 ), floor( ( lat + 1.4 ) / 2.8 ) ) ) ) ; vec2 pf = vec2( fract( s / 17.0 ) * 17.0, fract( ( lat + 1.4 ) / 2.8 ) * 2.8 ); float pe = step( 3.0, pf.x ) * step( pf.x, 8.5 ) * step( 0.25, pf.y ) * step( pf.y, 2.55 ) * pch * step( al, uR.x - 0.3 ); float pl = pe * ( 1.0 - step( 3.06, pf.x ) * step( pf.x, 8.44 ) * step( 0.31, pf.y ) * step( pf.y, 2.49 ) ); c = mix( c, c * 0.70, pe * 0.8 ); c = mix( c, vec3( 0.015 ), pl * 0.8 );
         float ck = abs( texture2D( uNoiseTex, wp.xz * 0.062 + mc.rg * 0.035 ).g - 0.5 ); float ckm = smoothstep( 0.60, 0.74, texture2D( uNoiseTex, wp.xz * 0.009 + 0.2 ).b ); float crk = smoothstep( 0.0075, 0.002, ck ) * ckm * ( 1.0 - far ); c = mix( c, vec3( 0.016 ), crk * 0.8 );
         float w = fwidth( lat ) * 0.8 + 0.004; float ed = smoothstep( 0.06 + w, 0.06, abs( al - ( uR.x - 0.28 ) ) ); float ds = fract( s / 9.0 ); float cd = smoothstep( 0.065 + w, 0.065, al ) * step( ds, 0.44 );
@@ -246,8 +247,12 @@ export class Road {
               ? /* glsl */ `
         c *= 0.95 + 0.5 * mb.r; float w = fwidth( lat ) + 0.004; float gut = smoothstep( 0.16 + w, 0.16, abs( al - ( uR.x - 0.35 ) ) ); c *= 1.0 - 0.35 * gut;`
               : /* glsl */ `
-        c *= vec3( 1.05, 0.98, 0.88 ) * ( 0.72 + 0.6 * mb.r ); float tk = exp( -pow( ( al - uR.x * 0.42 ) / 0.55, 2.0 ) ); c *= 1.0 - 0.18 * tk; nn *= 1.0 - 0.45 * tk;`
+        c *= vec3( 1.05, 0.98, 0.88 ) * ( 0.72 + 0.6 * mb.r ); float tk = exp( -pow( abs( al - uR.x * 0.42 ) / 0.55, 2.0 ) ); c *= 1.0 - 0.18 * tk; nn *= 1.0 - 0.45 * tk;`
         }
+        // 平交覆盖区的铺装按世界坐标采样，消除重合路面上闪动的轮迹和标线。
+        c = mix(c, a.rgb * a.rgb * (0.95 + 0.5 * mb.r), junction);
+        gMark *= 1.0 - junction;
+        r = mix(r, n.z, junction);
         // 起终点棋盘格
         float ss = mod( s - uR.z + uR.y * 0.5, uR.y ) - uR.y * 0.5; float fs = mod( s - uR.w + uR.y * 0.5, uR.y ) - uR.y * 0.5; float ln = min( abs( ss ), abs( fs ) );
         if ( ln < 0.9 && al < uR.x - 0.1 ) { vec2 q = floor( vec2( ( ( abs( ss ) < abs( fs ) ? ss : fs ) + 0.9 ) / 0.45, ( lat + 40.0 ) / 0.45 ) ); float k = mod( q.x + q.y, 2.0 ); float we = smoothstep( 0.1, 0.4, mc.r * 0.5 + a.a * 0.5 ); c = mix( c, mix( vec3( 0.02 ), vec3( 0.74 ), k ), we ); gMark *= 1.0 - we; }
@@ -257,7 +262,7 @@ export class Road {
         c = mix( c, ga.rgb * ga.rgb * vec3( 0.92, 0.88, 0.80 ) * ( 0.7 + 0.5 * mb.r ), edge ); nn = mix( nn, vec3( gn.x * 2.0 - 1.0, 0.0, gn.y * 2.0 - 1.0 ), edge ); r = mix( r, gn.z, edge );
         float cut = smoothstep( uR.x + 0.55, uR.x + 1.25, al + ( mc.r - 0.5 ) * 0.9 + ( ga.a - 0.5 ) * 0.5 ) * ( 1.0 - br ); if ( cut > 0.72 ) discard;
         // 雨天积水。隧道内的地面保留透过拱顶的光影。
-        float wet = uWet * (1.0 - vR.w);
+        float wet = uWet * (1.0 - max(0., vR.w));
         float pud = wet * smoothstep( 0.50, 0.70, mb.g * 0.6 + mb.r * 0.4 - 0.35 * a.a + 0.12 * smoothstep( 0.3, 1.0, al / uR.x ) + 0.09 ) * ( 1.0 - edge ); c *= mix( 1.0, 0.50, wet ); r = mix( r, 0.34, wet * 0.8 ); r = mix( r, 0.045, pud ); nn *= 1.0 - pud * 0.97;
         if ( pud > 0.05 ) { vec2 rp = wp.xz * 3.2; vec2 rc = floor( rp ); vec2 rf = fract( rp ) - 0.5; float ph = fract( h21( rc ) + uTime * ( 0.9 + 0.5 * h21( rc + 3.1 ) ) ); float rr = length( rf + ( h22( rc + floor( uTime + h21( rc ) ) ) - 0.5 ) * 0.4 ); float rw = sin( ( rr - ph * 0.5 ) * 46.0 ) * smoothstep( 0.07, 0.0, abs( rr - ph * 0.5 ) ) * ( 1.0 - ph ); nn += vec3( rf.x, 0.0, rf.y ) / max( rr, 0.05 ) * rw * 0.45 * pud * ( 1.0 - far ); }
         gN2 = nn * ( 1.0 - 0.6 * far ); gR2 = r; diffuseColor.rgb = c * mix( 1.0, n.w, 0.5 );`,
@@ -308,7 +313,8 @@ export class Road {
             nz = rz * tb - tr.tz[k] * gr,
             l = Math.hypot(nx, 1, nz);
           N.push(nx / l, 1 / l, nz / l);
-          R.push(s, e, tr.bridge[k], tr.tunnel?.[k] || 0);
+          // 第四分量在隧道内为 1，平交口为 -1。
+          R.push(s, e, tr.bridge[k], tr.tunnel?.[k] || -tr.junction[k]);
         }
         if (i < c1)
           for (let j = 0; j < M - 1; j++) {
@@ -345,6 +351,7 @@ export class Road {
       C = [];
     const o = {};
     const put = (s, lat, cell, w, h, col, flip) => {
+      if (tr.pos(tr.wrapS(s), lat, o).junction) return;
       const n = 6,
         b = P.length / 3;
       for (let i = 0; i <= n; i++) {
@@ -423,6 +430,62 @@ export class Road {
   }
 
   // 桥：连续的侧梁 + 每隔一段的桥墩
+  // 只在当前路线前方的平交口铺出方向标，不把其他几圈的箭头同时叠进路口。
+  _directions() {
+    const tr = this.tr,
+      count = 7,
+      spacing = 7;
+    const geo = new THREE.BufferGeometry();
+    const p = new THREE.BufferAttribute(new Float32Array(count * 6 * 3), 3);
+    geo.setAttribute('position', p);
+    const index = [];
+    for (let i = 0; i < count; i++) {
+      const a = i * 6;
+      index.push(a, a + 1, a + 2, a + 1, a + 3, a + 2, a + 2, a + 3, a + 4, a + 3, a + 5, a + 4);
+    }
+    geo.setIndex(index);
+    const mat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color().setRGB(3.6, 1.55, 0.035),
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.92,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    const mesh = this._add(new THREE.Mesh(geo, mat), false, false);
+    mesh.name = 'junction-guide';
+    mesh.visible = false;
+    mesh.frustumCulled = false;
+    const o = {};
+    let prev;
+    this.updateGuide = (s, show) => {
+      const first = Math.floor(s / spacing) + 1;
+      if (!show) {
+        mesh.visible = false;
+        return;
+      }
+      if (first !== prev) {
+        prev = first;
+        let n = 0;
+        for (let k = 0; k < count; k++) {
+          const at = (first + k) * spacing;
+          if (!tr.closed && at >= tr.finishS) break;
+          if (!tr.pos(at, 0, o).junction) continue;
+          for (let side = -1; side <= 1; side++)
+            for (let edge = 0; edge < 2; edge++) {
+              tr.pos(at + (side ? -0.85 : 0.55) + edge * 0.56, side * 0.92, o);
+              p.setXYZ(n++, o.px, o.py + 0.026, o.pz);
+            }
+        }
+        p.needsUpdate = true;
+        geo.setDrawRange(0, n * 2);
+      }
+      mesh.visible = geo.drawRange.count > 0;
+    };
+  }
+
   _bridges(tg) {
     const tr = this.tr,
       hw = tr.hw + 0.42,
@@ -448,6 +511,7 @@ export class Road {
           rz = tr.tx[k];
         const V = (w, dy, nx, ny, nz, u, v) => {
           o.lat = clamp(w, -tr.hw, tr.hw);
+          if (o.junction && dy > 0) dy = -0.03;
           P.push(tr.x[k] + rx * w, tr.deckY(o) + dy, tr.z[k] + rz * w);
           N.push(nx, ny, nz);
           U.push(u, v);
@@ -487,7 +551,7 @@ export class Road {
       if (since > 17) {
         const y = tr.y[i] - deep,
           gy = this.terr.heightAt(tr.x[i], tr.z[i]);
-        const block = tr.crossings.some((c) => Math.hypot(c.x - tr.x[i], c.z - tr.z[i]) < tr.hw / Math.max(c.sin, 0.4) + 3.4);
+        const block = tr.pierBlocked(i);
         if (block) {
           since = 13;
         } else {
@@ -559,7 +623,8 @@ export class Road {
         C = dil(cb, 2);
       for (let i = 0; i < segs; i++) {
         const j = tr.i(i + 1);
-        // 不能让护栏挡住平交 / 立交下方的路
+        if (tr.junction[i] || tr.junction[j]) continue;
+        // 不能让护栏挡住立交下方的路
         const clash = tr.crossings.some((c) => Math.hypot(c.x - tr.x[i], c.z - tr.z[i]) < tr.hw * 2.4) && !tr.over[i];
         const near = clash && !tr.bridge[i];
         if ((R[i] && R[j] && !near) || (tr.bridge[i] && tr.bridge[j])) {
@@ -707,6 +772,7 @@ export class Road {
       for (let s = 6; s < tr.len; s += o.tunnel || Math.abs(o.k) > 0.012 ? 6 : 12) {
         for (const side of [-1, 1]) {
           tr.pos(s, side * (tr.hw - 0.35), o);
+          if (o.junction) continue;
           inst.push([o.px, o.py, o.pz, Math.atan2(-o.tx, -o.tz), 1]);
         }
       }

@@ -429,8 +429,11 @@ export class Terrain {
           nx = clamp( nx + g * 9.0 * ( 1.0 - nearK ) * smoothstep( 30.0, 260.0, wp.y ), -0.92, 0.92 ); }
         vec3 Nw = normalize( vec3( nx.x, sqrt( max( 0.0, 1.0 - dot( nx, nx ) ) ), nx.y ) ); float slope = ( 1.0 - Nw.y ) * mix( 1.55, 1.0, nearK );
         vec4 ma = texture2D( uNoiseTex, wp.xz * 0.0047 ), mb = texture2D( uNoiseTex, wp.xz * 0.031 + 0.37 ), mc = texture2D( uNoiseTex, wp.xz * 0.17 );
-        float wR = smoothstep( 0.17, 0.36, slope + ( mb.g - 0.5 ) * 0.20 + ( mc.r - 0.5 ) * 0.06 ); wR = max( wR, smoothstep( -0.8, -5.0, wp.y ) * 0.35 );
-        float wS = smoothstep( uPar.x + ( mb.r - 0.5 ) * 2.2, uPar.x * 0.42, wp.y ) * ( 1.0 - wR );
+        float wR = smoothstep( 0.17, 0.36, slope + ( mb.g - 0.5 ) * 0.20 + ( mc.r - 0.5 ) * 0.06 ); wR = max( wR, (1.0 - smoothstep( -5.0, -0.8, wp.y )) * 0.35 );
+        // 无水地貌的 shoreH 为负值，不能用作沙滩混合高度。
+        float beach = uPar.x * 0.42;
+        float shore = max(beach + 0.08, uPar.x + (mb.r - 0.5) * 2.2);
+        float wS = uPar.x > 0.0 ? (1.0 - smoothstep(beach, shore, wp.y)) * (1.0 - wR) : 0.0;
         float wP = smoothstep( uPar.y - 26.0, uPar.y + 30.0, wp.y + ( mb.r - 0.5 ) * 46.0 + ( ma.g - 0.5 ) * 80.0 ) * ( 1.0 - smoothstep( 0.30, 0.52, slope ) );
         float wF = ctl.g * smoothstep( 0.25, 0.6, ctl.g + ( mc.g - 0.5 ) * 0.5 ) * ( 1.0 - wR ) * ( 1.0 - wS );
         float wD = smoothstep( 0.78 - uPar.z * 0.42, 1.02 - uPar.z * 0.42, ma.r * 0.58 + mb.b * 0.30 + mc.b * 0.12 ) * ( 1.0 - wR ) * ( 1.0 - wS );
@@ -463,7 +466,7 @@ export class Terrain {
         // 远处的路面直接画在地形上，避免粗网格盖住路带
         float rdK = smoothstep( 0.90, 0.985, ctl.r ) * smoothstep( 70.0, 160.0, dist ); c = mix( c, vec3( 0.088, 0.09, 0.094 ), rdK );
         // 水边湿润
-        float wet = max( smoothstep( 0.55, 0.05, wp.y ) * step( -40.0, uPar.x - 1000.0 * step( uPar.x, -5.0 ) ), uWet * 0.75 ); c *= mix( 1.0, 0.52, wet ); gTR = mix( gTR, 0.38, wet * 0.8 );
+        float wet = max( (1.0 - smoothstep( 0.05, 0.55, wp.y )) * step(0.0,uPar.x), uWet * 0.75 ); c *= mix( 1.0, 0.52, wet ); gTR = mix( gTR, 0.38, wet * 0.8 );
         float det = 1.0 - smoothstep( 90.0, 420.0, dist ); gTN = normalize( Nw + nn * ( 0.35 + 0.75 * det ) ); diffuseColor.rgb = c * mix( 1.0, gTA, 0.65 );`,
       fEnd: this.hasTunnel
         ? /* glsl */ `

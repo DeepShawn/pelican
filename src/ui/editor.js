@@ -887,7 +887,11 @@ export class Editor {
       }
       w =
         this.bad ||
-        [s.crossings ? `${s.crossings} 处交叉会自动建成立交` : '', s.bridge > 0.5 ? '一半以上的路段需要架桥' : '']
+        [
+          s.crossings ? `${s.crossings} 处立交` : '',
+          s.junctions ? `${s.junctions} 处平交` : '',
+          s.bridge > 0.5 ? '一半以上的路段需要架桥' : '',
+        ]
           .filter(Boolean)
           .join('；');
       this.prof = profile(t, 200);

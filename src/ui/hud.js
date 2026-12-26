@@ -263,7 +263,44 @@ export class Hud {
     const dx = f.X(s.x) - w / 2,
       dz = f.Y(s.z) - H / 2;
     const scale = Math.max(1, Math.abs(dx) / (w / 2 - R * 2), Math.abs(dz) / (H / 2 - R * 2));
-    g.translate(w / 2 + dx / scale, H / 2 + dz / scale);
+    const x = w / 2 + dx / scale,
+      y = H / 2 + dz / scale;
+    const target = s.returnTarget?.();
+    if (target) {
+      // 用真实世界方向画青色回程箭头。即使车头贴在图边或车道只有几像素远也能看清。
+      const a = Math.atan2(target.z - s.z, target.x - s.x);
+      const tx = f.X(target.x),
+        ty = f.Y(target.z);
+      const d = Math.hypot(tx - x, ty - y);
+      g.save();
+      g.lineCap = g.lineJoin = 'round';
+      const outline = (width) => {
+        g.lineWidth = width + R * 0.65;
+        g.strokeStyle = '#10242c';
+        g.stroke();
+        g.lineWidth = width;
+        g.strokeStyle = '#47ffec';
+        g.stroke();
+      };
+      if (d > R * 5) {
+        g.beginPath();
+        g.moveTo(x, y);
+        g.lineTo(tx, ty);
+        g.setLineDash([R * 0.9, R * 1.25]);
+        outline(R * 0.44);
+        g.setLineDash([]);
+        dot(target.x, target.z, '#47ffec', R * 0.85);
+      }
+      g.translate(x, y);
+      g.rotate(a);
+      g.beginPath();
+      g.moveTo(2.3 * R, -1.28 * R);
+      g.lineTo(3.65 * R, 0);
+      g.lineTo(2.3 * R, 1.28 * R);
+      outline(R * 0.88);
+      g.restore();
+    }
+    g.translate(x, y);
     g.rotate(-s.yaw);
     g.beginPath();
     g.moveTo(0, -R * 2);
