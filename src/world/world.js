@@ -147,14 +147,7 @@ export class World {
     this.water?.update(cp);
     const f = this._f || (this._f = new THREE.Vector3());
     cam.getWorldDirection(f); // 同时更新视图矩阵，用于剔除镜头外的海底实例
-    if (this.road.updateReef) {
-      this.road.updateReef(this.time, cam);
-      // 玻璃外水层吸收红光，骑手的受光也随下潜逐渐变冷。
-      const depth = sat(-cp.y / 7);
-      const light = this.app.suns[0].color.copy(this.app.sky.sunColor);
-      light.r *= 1 - depth * 0.56;
-      light.g *= 1 - depth * 0.14;
-    }
+    this.road.updateReef?.(this.time, cam);
     this.veg.update(cp, f, Math.tan((cam.fov * Math.PI) / 360) * cam.aspect);
     this.props.update(dt, cp, focus);
     this._shadows(focus, cp, f);

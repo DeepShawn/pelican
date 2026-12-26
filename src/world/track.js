@@ -1208,7 +1208,10 @@ export class Track {
     }
     const length = (last - first) * ds;
     if (length < 310) return;
-    this.tube = { first, last, length, radius: this.hw + 0.4, wall: 4.5, arch: 2.3, depth: 9 };
+    // 刚好铺满整数个拱跨，所有表面按同一比例换算成每跨 12 米的灯具坐标。
+    const spans = Math.round(length / 12);
+    const spanScale = (12 * spans) / length;
+    this.tube = { first, last, length, spans, spanScale, radius: this.hw + 0.4, wall: 4.5, arch: 2.3, depth: 9 };
     if (!this.def.tunnel) return;
     this.tunnel = new Uint8Array(n);
     this.tunnel.fill(1, first, last);

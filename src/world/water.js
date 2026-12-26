@@ -1,6 +1,7 @@
 // 水面：跟随相机的同心圆网格，深度取自地形高度图（浅水透亮、岸线泡沫），反射取自天空 LUT 与云层全景。
 import * as THREE from 'three';
 import { seaLight, seaCeiling } from './underwater.js';
+import { swell } from './caustics.js';
 import { G } from '../gfx/shared.js';
 import { HALF } from './biomes.js';
 import { heightGLSL } from './terrain.js';
@@ -72,7 +73,7 @@ export class Water {
       fragmentShader: `#include <common>\n${common}\nvarying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, uCloudTex, tRefl; uniform float uCloudRot, uRefl; uniform mat4 uReflM; uniform vec3 uShal, uDeep, uAmb;
         uniform sampler2D uCtl;
         uniform vec4 uWake;
-        ${terrain.hasTunnel ? seaLight : ''}
+        ${terrain.hasTunnel ? seaLight + swell : ''}
         vec3 wn( vec2 uv ) { vec2 a = texture2D( uWN, uv ).xy * 2.0 - 1.0; return vec3( a.x, 0.0, a.y ); }
         vec3 skyRefl( vec3 d, float blur ) { d.y = abs( d.y ) + 0.004; d = normalize( d ); vec3 c = texture2D( uSkyTex, skyUV( d ) ).rgb; float el = asin( clamp( d.y, 0.0, 1.0 ) ) * 0.63661977; vec4 cl = texture2D( uCloudTex, vec2( atan( d.z, d.x ) * 0.15915494 + 0.5 + uCloudRot, sqrt( el ) ) ); return c * cl.a + cl.rgb; }
         void main() {

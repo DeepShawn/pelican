@@ -1,8 +1,9 @@
 // 玻璃管、承重拱和防撞台共用赛道的横断面。拱顶轮廓与海面开口、飞行净空一致。
 import * as THREE from 'three';
 import { G, patch } from '../gfx/shared.js';
-import { seaLight } from './underwater.js';
+import { tunnelLight } from './underwater.js';
 import { buildReef } from './reef.js';
+import { createCaustics } from './caustics.js';
 
 function profile({ radius, wall, arch }, offset = 0) {
   const r = radius + offset;
@@ -40,14 +41,13 @@ function strip(rows, cols, point) {
 }
 
 function along(t, points, side = 0) {
-  const { first, last, length } = t.tube;
-  const span = 12 * Math.round(length / 12); // 每跨三块玻璃，压缝在拱架处对齐
+  const { first, last, spanScale } = t.tube;
   return strip(last - first + 1, points.length, (i, j) => {
     const k = i + first,
       [x, h] = points[j];
     const w = side ? side * (t.hw + x) : x;
     const bank = side ? -t.hw * (side * Math.tan(t.bank[k]) + 0.012) : 0;
-    return [t.x[k] - t.tz[k] * w, t.y[k] + bank + h, t.z[k] + t.tx[k] * w, (span * i) / (last - first), h];
+    return [t.x[k] - t.tz[k] * w, t.y[k] + bank + h, t.z[k] + t.tx[k] * w, i * t.ds * spanScale, h];
   });
 }
 
@@ -69,7 +69,7 @@ function glass(road) {
         gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.);
       }`,
     fragmentShader: /* glsl */ `#include <common>
-      ${seaLight}
+      ${tunnelLight}
       varying vec3 vP, vN;
       varying vec2 vUv;
       void main() {
@@ -100,9 +100,17 @@ function glass(road) {
         float aa = max(0.003, fwidth(s));
         float joint = (1. - smoothstep(0.012,0.022+aa,seam)) * min(1.,0.055/aa);
         float line = 1. - smoothstep(0.012,0.065 + fwidth(y),abs(y));
-        float reflection = exp(-abs(R.y + 0.126) * 70.) * smoothstep(0.1,0.5,rim) * 0.28;
+        // 斜视玻璃时可见对面灯槽的虚像。沿反射线和对侧壁求交，随视角滑动。
+        float reach = 2. * ${t.tube.radius.toFixed(4)} / max(0.12,abs(dot(R,N)));
+        float reflectedH = h + reach * R.y;
+        float ledDist = abs(reflectedH-0.63);
+        float fuzz = clamp(fwidth(reflectedH),0.03,0.32);
+        float reflection = (1.-smoothstep(0.,0.10+fuzz,ledDist)) * 0.055 / fuzz;
+        reflection *= (1.-smoothstep(4.,5.,h)) * (1.-smoothstep(18.,42.,reach));
+        float glow = exp(-2.1*length(vec2(ribDistance(s),h-4.39)));
         c += sun * vec3(0.4,0.95,1.) * (line + 0.20 * exp(-abs(y)*5.));
-        c += vec3(0.97,0.71,0.42) * reflection;
+        c += lampColour() * (reflection*0.82 + glow*2.6 + 0.24*exp(-abs(h-0.63)*3.));
+        alpha += glow * 0.17;
         c = mix(c,vec3(0.008,0.053,0.08) * sun, joint * 0.91);
         alpha = clamp(alpha + 0.48*joint + 0.35*line,0.,0.78);
         gl_FragColor = vec4(applyFog(c,ray,cameraPosition),alpha);
@@ -119,7 +127,7 @@ function frames(road, merge) {
     { first, last, radius, wall, arch } = t.tube;
   const gates = [],
     ribs = [];
-  const count = Math.round(t.tube.length / 12);
+  const count = t.tube.spans;
   for (let i = 0; i <= count; i++) {
     const p = t.at(first + ((last - first) * i) / count);
     (i === 0 || i === count ? gates : ribs).push([p.x, p.y, p.z, Math.atan2(-p.tx, -p.tz), 1]);
@@ -131,16 +139,21 @@ function frames(road, merge) {
     new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 1, metalness: 1 }),
     {
       key: 'tunnel-frames',
-      vHead: 'attribute vec3 aMat; varying vec3 vMatP;',
-      vBegin: 'vMatP = aMat;',
-      fHead: `varying vec3 vMatP; ${seaLight}`,
+      vHead: 'attribute vec3 aMat; varying vec3 vMatP,vFrame;',
+      vBegin: 'vMatP = aMat; vFrame = position;',
+      fHead: `varying vec3 vMatP,vFrame; ${tunnelLight}`,
       fRough: 'metalnessFactor = vMatP.x; roughnessFactor = vMatP.y;',
       fEnd: `
       vec3 p = cameraPosition + vFogRay;
-      float depth = smoothstep(0.,7.,-p.y);
       float grain = texture2D(uNoiseTex,(p.xz + p.y * 0.72)*1.3).b;
-      outgoingLight *= (0.83 + 0.31 * grain) * mix(vec3(1.),vec3(0.28,0.69,0.80) * (0.82 + caustic(p)), depth);
-      outgoingLight += diffuseColor.rgb * (vMatP.z * mix(1.,0.28,uNight) + 0.035 * depth);
+      float edge = ${radius.toFixed(4)} - abs(vFrame.x);
+      float d = length(vec3(edge-0.24, vFrame.y-4.39, vFrame.z));
+      float metal = vMatP.x;
+      vec3 body = filteredSun(p,outgoingLight,gSolarDirect);
+      float fresnel = pow(1. - clamp(dot(normal,geometryViewDir),0.,1.),3.);
+      body += vec3(0.12,0.33,0.38) * metal * (0.27+0.81*fresnel) * daylight();
+      body += lampColour() * (diffuseColor.rgb + 0.13*metal) * (3.0*exp(-1.34*d) + 0.71*exp(-abs(vFrame.y-0.67)*2.3));
+      outgoingLight = body * (0.90+0.16*grain) + diffuseColor.rgb*vMatP.z*mix(1.,0.22,uNight);
     `,
     },
   );
@@ -197,9 +210,14 @@ function frames(road, merge) {
       for (const side of [-1, 1]) {
         const x = side * (radius - 0.112);
         box(x, 0.74, 0, 0.26, 1.4, 0.6, 0x40535e, steel);
-        box(x, 1.17, 0, 0.29, 0.11, 0.63, 0xff9c2b, [0.1, 0.32, 1.8]);
-        box(x, wall - 0.11, 0, 0.23, 0.61, 0.42, 0x19303c, trim);
-        box(x - side * 0.126, wall - 0.11, 0, 0.04, 0.39, 0.25, 0xffefc9, lamp);
+        box(x, 1.17, 0, 0.275, 0.085, 0.615, 0xffad46, [0.1, 0.32, 0.94]);
+        // 斜向下照射的磨砂灯罩嵌入钢槽，两端压边，避免侧视时只看到发光的薄片。
+        const tilt = side * 0.31,
+          y = wall - 0.11;
+        box(x, y, 0, 0.22, 0.72, 0.48, 0x263d45, trim);
+        box(x - side * 0.15, y, 0, 0.16, 0.62, 0.45, 0x58646b, steel, tilt);
+        box(x - side * 0.24, y - 0.029, 0, 0.075, 0.49, 0.36, 0xffe6be, lamp, tilt);
+        for (const end of [-1, 1]) box(x - side * 0.22, y - 0.024, end * 0.19, 0.08, 0.53, 0.035, 0x334348, trim, tilt);
       }
     }
     const obj = road._inst(merge(parts), frameMat, portal ? gates : ribs);
@@ -226,7 +244,7 @@ function sill(road) {
     key: 'tunnel-sill',
     vHead: 'varying vec2 vPanel;',
     vBegin: 'vPanel=uv;',
-    fHead: `varying vec2 vPanel; ${seaLight}`,
+    fHead: `varying vec2 vPanel; ${tunnelLight}`,
     fColor: `
       float h=vPanel.y, s=vPanel.x;
       vec3 p = cameraPosition+vFogRay;
@@ -238,12 +256,14 @@ function sill(road) {
       diffuseColor.rgb = base * (0.62+0.56*grain) * (1.-joint*0.74) * (1.-slot*0.84);
     `,
     fEnd: `
-      float depth = smoothstep(0.,7.,-p.y);
-      outgoingLight *= mix(vec3(1.),vec3(0.21,0.52,0.71) * (0.8+caustic(p)),depth);
+      outgoingLight = filteredSun(p,outgoingLight,gSolarDirect);
+      outgoingLight += tunnelLamps(diffuseColor.rgb,s,0.,h)*0.62;
+      outgoingLight *= 0.68 + 0.32*smoothstep(-0.08,0.42,h);
       float led = abs(h-0.631);
       float mask = smoothstep(0.11,0.16,gap);
-      float core = 1. - smoothstep(0.021,0.034+fwidth(h),led);
-      outgoingLight += vec3(1.,0.71,0.38) * mask * (2.5*core + 0.32*exp(-led*11.)) * mix(1.,0.36,uNight);
+      float pixel = max(fwidth(h),0.001);
+      float core = (1. - smoothstep(0.014,0.028+pixel*0.62,led))*min(1.,0.052/pixel);
+      outgoingLight += lampColour() * mask * (3.65*core + 0.66*exp(-led*14.));
     `,
   });
   for (const side of [-1, 1]) road._add(new THREE.Mesh(along(t, section, side), mat), true).name = 'tunnel-sill';
@@ -253,5 +273,55 @@ export function buildTunnel(road, merge) {
   frames(road, merge);
   sill(road);
   glass(road);
-  buildReef(road);
+  const bounds = buildReef(road);
+  createCaustics(road, bounds);
+}
+
+// 每位骑手按自己的路段和高度受光。旁观、联机和拍照时不依赖当前相机的位置。
+export function lightRider(root, track) {
+  const tube = track.tube;
+  const origin = new THREE.Vector4(),
+    direction = new THREE.Vector4();
+  const scale = tube.spanScale;
+  const materials = new Set();
+  root.traverse((obj) => {
+    if (obj.material?.isMeshStandardMaterial) materials.add(obj.material);
+  });
+  for (const mat of materials) {
+    const compile = mat.onBeforeCompile,
+      key = mat.customProgramCacheKey();
+    mat.customProgramCacheKey = () => key + '-tube';
+    mat.onBeforeCompile = (shader, renderer) => {
+      compile.call(mat, shader, renderer);
+      shader.uniforms.uTubeOrigin = { value: origin };
+      shader.uniforms.uTubeAxis = { value: direction };
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\n' + tunnelLight + '\nuniform vec4 uTubeOrigin, uTubeAxis;')
+        .replace(
+          '#include <opaque_fragment>',
+          /* glsl */ `
+          if (uTubeOrigin.w > 0.) {
+            vec3 wp = cameraPosition+vFogRay;
+            vec3 delta = wp-uTubeOrigin.xyz;
+            float section = uTubeAxis.z + dot(delta.xz,uTubeAxis.xy);
+            vec2 lateral = normalize(vec2(-uTubeAxis.y,uTubeAxis.x));
+            float edge = uTubeAxis.w - abs(dot(delta.xz,lateral));
+            vec3 sun = filteredSun(wp,outgoingLight,gSolarDirect);
+            vec3 lamps = tunnelLamps(diffuseColor.rgb,section,edge,delta.y);
+            outgoingLight = mix(outgoingLight,sun+lamps,uTubeOrigin.w);
+          }
+          #include <opaque_fragment>
+        `,
+        );
+    };
+  }
+  return (g, y) => {
+    if (!g.tunnel || Math.abs(g.lat) > tube.radius || y - g.y > tube.wall + tube.arch) {
+      origin.w = 0;
+      return;
+    }
+    const along = (g.fi - tube.first) * track.ds;
+    origin.set(g.x, g.y, g.z, Math.min(1, Math.max(0, Math.min(along, tube.length - along) / 3)));
+    direction.set(g.tx * scale, g.tz * scale, along * scale, track.hw);
+  };
 }

@@ -321,6 +321,61 @@ async function race() {
   });
   ok(reef.layers, '水面、礁石和鱼先渲染，透明玻璃保留背后的实景');
   ok(reef.count > 0 && reef.moving && reef.outside, '鱼群游动时保持在水面下和玻璃外', reef.count + ' 次采样');
+  const light = await p.evaluate(() => {
+    const { renderer, session } = __app;
+    const { cam, w, me } = session;
+    const { road } = w;
+    const uniforms = road.mat.userData.shader.uniforms;
+    const atlas = uniforms.uCausticAtlas.value;
+    const target = atlas.renderTarget;
+    const read = () => {
+      const data = new Uint8Array(4 * target.width * target.height);
+      renderer.readRenderTargetPixels(target, 0, 0, target.width, target.height, data);
+      return data;
+    };
+    // 读取实际渲染结果，空贴图、静态噪声和整片过曝光都会使断言失败。
+    const start = uniforms.uTime.value;
+    const old = renderer.getRenderTarget();
+    const first = read();
+    const reused = !road.updateCaustics(renderer, cam);
+    uniforms.uTime.value += 0.25;
+    road.updateCaustics(renderer, cam);
+    const second = read();
+    let bright = 0,
+      dark = 0,
+      changed = 0;
+    for (let i = 0; i < first.length; i += 4) {
+      if (first[i] > 100) bright++;
+      if (first[i] < 48) dark++;
+      if (Math.abs(first[i] - second[i]) > 15) changed++;
+    }
+    const inactive = [uniforms.uNight, uniforms.uWet].every((u) => {
+      uniforms.uTime.value += 1;
+      const before = u.value;
+      u.value = 1;
+      const skipped = !road.updateCaustics(renderer, cam);
+      u.value = before;
+      return skipped;
+    });
+    uniforms.uTime.value = start;
+    road.updateCaustics(renderer, cam);
+    const ribs = road.group.getObjectByName('tunnel-ribs');
+    const rider = me.rider.bird.mat.userData.shader.uniforms;
+    const n = target.width * target.height;
+    return {
+      dynamic: bright > n * 0.01 && dark > n * 0.3 && changed > n * 0.1,
+      shared:
+        ribs.material.userData.shader.uniforms.uCausticAtlas.value === atlas &&
+        rider.uCausticAtlas.value === atlas &&
+        rider.uTubeOrigin.value.w === 1,
+      valid: renderer.getRenderTarget() === old && renderer.getContext().getError() === 0,
+      reused,
+      inactive,
+      changed,
+    };
+  });
+  ok(light.dynamic && light.shared && light.valid, '路面、拱架、骑手共用随波面变化的折射光', light.changed + ' 个像素变化');
+  ok(light.reused && light.inactive, '同一帧只投光一次，雨天和月夜跳过水纹计算');
   const pier = await p.evaluate(() => {
     const w = __app.world,
       t = w.track;
