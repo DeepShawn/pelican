@@ -1,7 +1,7 @@
 // 电脑对手：各档都能顺利跑完，快慢拉得开；大乱斗里碰撞与跟骑正常
 import { loadSim, ok, done } from './lib.mjs';
 
-const { Sim, interact, Brain, LEVELS, TRACKS, world, defaultDef, randomTrack, mountainRoute } = await loadSim();
+const { Sim, interact, Brain, LEVELS, TRACKS, world, defaultDef, randomTrack, mountainRoute, medalTimes } = await loadSim();
 const DT = 1 / 120;
 
 function race(w, riders, maxT = 420) {
@@ -72,19 +72,25 @@ for (const id of ['meadow-1', 'fjord-1', 'lagoon-1', 'pelican']) {
   );
 }
 
-{
-  const w = await world(defaultDef({ ...mountainRoute(20000), biome: 'meadow', drop: 4500, ramps: false }));
+for (const drop of [180, 4500]) {
+  const w = await world(defaultDef({ ...mountainRoute(20000), biome: 'meadow', drop, ramps: false }));
   const t = w.track,
     s = make(w, LEVELS[1]);
   s.place(t.startS - 5);
   s.prog = -5;
   let time = 0;
-  for (; time < 1400 && s.prog < t.finishS - t.startS; time += DT) {
+  for (; time < 2000 && s.prog < t.finishS - t.startS; time += DT) {
     s.step(DT, s.brain.think(DT, [s]));
     if (!s.onRoad || s.stats.crash || s.events.some((e) => e.type === 'respawn')) break;
     s.events.length = 0;
   }
-  ok(s.prog >= 20000, '落差 4500 米的 20 公里速降全程没有摔车、离开路面或重生', Math.round(time) + ' 秒');
+  ok(s.prog >= 20000, `落差 ${drop} 米的 20 公里速降全程没有摔车、离开路面或重生`, Math.round(time) + ' 秒');
+  const [gold, silver, bronze] = medalTimes(t, 1, true);
+  ok(
+    gold < silver && silver < bronze && time <= bronze && time > gold * 0.9,
+    '奖牌目标与标准骑手实测时间相符',
+    `${Math.round(gold)}–${Math.round(bronze)} 秒`,
+  );
 }
 
 console.log('八人混战');
