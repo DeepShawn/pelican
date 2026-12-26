@@ -214,10 +214,15 @@ export function profile(keys) {
 }
 
 export const fmtMeters = (m) => `${Math.abs(m) >= 1e7 ? m.toExponential(3) : +m.toPrecision(9)} m`;
+export const fmtGrade = (g) => {
+  const percent = g * 100;
+  return `${Math.abs(percent) >= 1e5 ? percent.toExponential(2) : +percent.toFixed(1)}%`;
+};
 
 /** 秒 → 1:23.4；d 为小数位数 */
 export const fmtTime = (t, d = 2) => {
   if (!isFinite(t) || t === null) return '--:--';
+  if (t >= 360000) return `${+(t / 3600).toPrecision(4)} 小时`;
   const k = 10 ** d,
     n = Math.floor(Math.max(0, t) * k + 1e-6),
     m = Math.floor(n / (60 * k)),

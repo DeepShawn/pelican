@@ -2,10 +2,46 @@
 import { clamp, lerp, damp, sat, RNG } from '../core/math.js';
 
 export const LEVELS = [
-  { key: 'easy', name: '轻松', power: 0.66, corner: 0.82, sprint: 0.12, band: 0.1, item: 0.25 },
-  { key: 'normal', name: '标准', power: 0.86, corner: 0.91, sprint: 0.5, band: 0.07, item: 0.55 },
-  { key: 'hard', name: '困难', power: 1.03, corner: 0.98, sprint: 0.95, band: 0.04, item: 0.85 },
-  { key: 'pro', name: '传奇', power: 1.17, corner: 1.02, sprint: 1.0, band: 0.0, item: 1.0 },
+  {
+    key: 'easy',
+    name: '轻松',
+    hint: '过弯较慢，很少冲刺，适合练习跟车。',
+    power: 0.66,
+    corner: 0.82,
+    sprint: 0.12,
+    band: 0.1,
+    item: 0.25,
+  },
+  {
+    key: 'normal',
+    name: '标准',
+    hint: '在直道和上坡适时冲刺，入弯会提前减速。',
+    power: 0.86,
+    corner: 0.91,
+    sprint: 0.5,
+    band: 0.07,
+    item: 0.55,
+  },
+  {
+    key: 'hard',
+    name: '困难',
+    hint: '弯中速度更快，常用冲刺和道具抢位。',
+    power: 1.03,
+    corner: 0.98,
+    sprint: 0.95,
+    band: 0.04,
+    item: 0.85,
+  },
+  {
+    key: 'pro',
+    name: '传奇',
+    hint: '全力过弯和冲刺，领先后也不会放慢速度等你。',
+    power: 1.17,
+    corner: 1.02,
+    sprint: 1.0,
+    band: 0.0,
+    item: 1.0,
+  },
 ];
 export const NAMES = [
   '大嘴阿强',
@@ -150,7 +186,7 @@ export class Brain {
       inp.brake = Math.max(inp.brake, 0.25);
     }
     // 冲刺：直道、上坡、尾流里才舍得用
-    const up = t.grade[at(6)];
+    const up = t.roadGrade[at(6)];
     if (!this.relax) {
       if (this.sprintOn) {
         if (s.stamina < 12 || e < 1) this.sprintOn = false;

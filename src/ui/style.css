@@ -625,6 +625,38 @@ textarea::placeholder {
 .lv i.on {
   background: var(--coral);
 }
+.route-guide {
+  margin: 3px 0 10px;
+  color: var(--ink2);
+  font-size: 14px;
+  line-height: 1.55;
+}
+.route-guide .lv i {
+  height: 12px;
+  width: 6px;
+}
+.route-guide b {
+  color: var(--ink);
+  margin-right: 9px;
+  white-space: nowrap;
+}
+.route-guide summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--ink);
+  padding: 4px 0;
+}
+.route-guide p {
+  margin: 0;
+}
+.route-guide details p {
+  margin-top: 4px;
+}
+.ai-guide {
+  margin: 0 0 8px;
+  font-size: 14px;
+  color: var(--ink2);
+}
 
 /* 选路线 */
 .two {

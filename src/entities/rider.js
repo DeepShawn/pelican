@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import { clamp, lerp, damp, sat, smooth, wrapAngle, TAU } from '../core/math.js';
 import { G } from '../gfx/shared.js';
-import { Bike } from './bike.js';
+import { Bike, GEO } from './bike.js';
+import { TUNE } from '../game/physics.js';
 import { Pelican } from './pelican.js';
 
 const _e = new THREE.Euler(0, 0, 0, 'YXZ'),
@@ -73,7 +74,8 @@ export class Rider {
     this.bikeG.rotation.order = this.birdG.rotation.order = 'YXZ';
     Object.assign(this, {
       t: Math.random() * 50,
-      visY: null,
+      frontContact: {},
+      rearContact: {},
       look: 0,
       lookY: 0,
       gy: 0,
@@ -117,19 +119,34 @@ export class Rider {
       y = s.y;
       z = s.z;
       yaw = s.yaw;
-      this.visY = y;
     }
-    if (this.visY === null) this.visY = y;
-    this.visY = s.air || s.crash > 0 ? y : damp(this.visY, y, 34, dt);
-    if (Math.abs(this.visY - y) > 0.25) this.visY = y;
     const d = cam ? cam.position.distanceTo(this.pos) : 0;
     this.dist = d;
+    // 用两个车轮接触点确定车架姿态。独立平滑车身高度会让上坡的轮胎滞后并陷进路面。
+    let pit = s.pitch;
+    if (!s.air && !s.afloat && s.crash <= 0 && d < 55) {
+      const fx = -Math.sin(yaw),
+        fz = -Math.cos(yaw);
+      const front = -GEO.front.z * Math.cos(pit),
+        rear = GEO.rear.z * Math.cos(pit);
+      const a = this.frontContact,
+        b = this.rearContact;
+      a.fi = b.fi = s.gi.fi;
+      a.water = b.water = false;
+      W.ground(x + fx * front, z + fz * front, y + 0.35, a);
+      W.ground(x - fx * rear, z - fz * rear, y + 0.35, b);
+      if (!a.water && !b.water && Math.abs(a.gy - b.gy) < 1.3 && Math.abs(a.gy - y) < 0.8) {
+        pit = Math.atan2(a.gy - b.gy, front + rear);
+        // 为弯道处的三角网格插值误差保留约一厘米。
+        y = Math.max(y, lerp(b.gy, a.gy, rear / (front + rear))) + 0.012;
+      }
+    }
     const sp = s.v;
     // 路面颠簸
     const wh = s.stats?.dist ?? t * sp;
     const bn = s.bump * (Math.sin(wh * 5.1) * 0.6 + Math.sin(wh * 11.7 + 1.3) * 0.4) + 0.0016 * Math.sin(wh * 3.3) * sat(sp / 10);
     this.bumpA = bn;
-    this.pos.set(x, this.visY + bn, z);
+    this.pos.set(x, y + Math.max(0, bn), z);
     this.yaw = yaw;
     this.root.position.copy(this.pos);
     const stand = s.sprinting && !s.air ? 1 : 0;
@@ -154,8 +171,7 @@ export class Rider {
     bike.set({ steer: s.steerVis + (cr ? 0.5 * s.crashDir : 0), wheel: s.wheel, crank: s.crank });
     bike.uni.uLit.value = damp(bike.uni.uLit.value, G.uNight.value, 4, dt);
     bike.uni.uBrk.value = damp(bike.uni.uBrk.value, s.braking, 14, dt);
-    const lean = s.lean + this.sway * 0.9,
-      pit = s.pitch;
+    const lean = s.lean + this.sway * 0.9;
     const st = this.st;
     Object.assign(st, {
       crank: s.crank,
@@ -168,7 +184,7 @@ export class Rider {
       tuck: s.tuck,
       stand,
       open: Math.max(s.open || 0, s.flapT > 0 ? 1 : 0),
-      flap: s.flapT > 0 ? 15 : s.open > 0.3 && s.air ? 2.2 : 0,
+      flap: s.flapT > 0 ? TAU / TUNE.flapPeriod : s.open > 0.3 && s.air ? 2.2 : 0,
       look: this.look,
       lookP: this.lookY,
       brake: s.braking,

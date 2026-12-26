@@ -42,6 +42,7 @@ export class World {
     w.veg.build();
     await step(0.74, '铺设路面');
     w.road = new Road(app, w.track, w.terrain, tg);
+    for (const [i, top, base] of w.road.piers) w.props.addPier(w.track, i, base, top);
     if (b.water) {
       w.water = new Water(app, w.terrain, app.sky, tg.water(512));
       w.water.uni.uAmb.value.copy(w.amb);
@@ -215,7 +216,7 @@ export class World {
       const lc = clamp(o.lat, -hw, hw),
         dy = o.y - lc * Math.tan(o.bank) - 0.012 * Math.abs(lc);
       // 在海面从上方经过隧道时，不能被吸到玻璃下方的车道上。
-      if (dy - y < 1.25 && (!br || (o.tunnel ? !fromWater && y - dy < 4 : y - dy < 40))) {
+      if (dy - y < 1.25 && (!br || (o.tunnel ? !fromWater && y - dy < t.tube.wall + 0.3 : y - dy < 40))) {
         on = true;
         let gy = dy;
         const tb = -Math.tan(o.bank);
@@ -268,7 +269,7 @@ export class World {
       o.wall = sl > 1.5 ? 1 : 0;
     }
     // 路侧的波形护栏与赛事围栏：在路肩外侧拦住骑手
-    if (!br && al > hw && al < hw + 2.4 && Math.abs(along) < 3 && y - o.y < 1.2 && o.y - y < 1.5) {
+    if (!br && al > hw - 0.2 && al < hw + 2.4 && Math.abs(along) < 3 && y - o.y < 1.2 && o.y - y < 1.5) {
       const q = o.lat > 0 ? 1 : 0;
       if (this.road?.railMask?.[q][o.i]) o.rail = hw + 0.7;
       else if (this.fence?.[q][o.i]) o.rail = hw + 1.2;
@@ -277,9 +278,34 @@ export class World {
     o.on = on;
     return o;
   }
+  /** 起跳时轮胎最低点可到达的高度，预留车身、头部与展开的翅膀。 */
+  ceiling(x, z, g) {
+    const t = this.track;
+    if (g.tunnel) {
+      const { radius, wall, arch } = t.tube;
+      const edge = (Math.abs(g.lat) + 1.25) / radius;
+      return g.gy + Math.min(3.8, wall + arch * Math.sqrt(sat(1 - edge * edge)) - 2.35);
+    }
+    if (!g.on && g.bridge && g.gy < g.y - 1.25 && Math.abs(g.lat) < t.hw + 1) {
+      return Math.max(g.gy, t.deckY(g) - 1.05 - 2.35);
+    }
+    if (!g.on || t.over[g.i]) return Infinity;
+    let top = Infinity;
+    for (const c of t.crossings) {
+      if (Math.hypot(x - c.x, z - c.z) > (t.hw + 8) / c.sin) continue;
+      const upper = t.locate(x, z, c.hi, this._upper || (this._upper = {}));
+      if (t.over[upper.i] && Math.abs(upper.lat) < t.hw + 1.5 && upper.y > g.gy) {
+        top = Math.min(top, t.deckY(upper) - 1.05 - 2.35);
+      }
+    }
+    return Math.max(g.gy, top);
+  }
   hit(x, z, r, y) {
     const h = this.veg.hit(x, z, r);
-    if (h && y > h.y - 1.5 && y < h.y + 4) return h;
+    if (h && y > h.y - 1.5) {
+      const height = h.sp >= this.veg.rockSp ? h.s * 1.2 : 4;
+      if (y < h.y + height) return h;
+    }
     return this.props.hit?.(x, z, r, y) || null;
   }
   dispose() {

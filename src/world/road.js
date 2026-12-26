@@ -421,7 +421,7 @@ export class Road {
       I = [],
       o = {};
     const segs = tr.closed ? tr.n : tr.n - 1;
-    const piers = [];
+    const piers = (this.piers = []);
     let since = 99;
     const deep = 1.05;
     for (let i = 0; i < segs; i++) {

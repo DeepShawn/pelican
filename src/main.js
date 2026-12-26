@@ -286,8 +286,8 @@ class App {
     if (this.hinted) return;
     this.hinted = 1;
     const L = this.input.touch.active
-      ? ['左下角左右滑动转向，车会自己往前走', '翅膀键起跳，空中再按就扑翼', '红点是明信片机位，骑过去自动拍照']
-      : ['W 踩踏，A D 转向，Shift 冲刺', '空格起跳，空中连按扑翼，按住滑翔', 'C 换视角，F 拍照，Z 自动骑行，Esc 菜单'];
+      ? ['左下角左右滑动转向，车会自己往前走', '翅膀键起跳，空中再按住可连续扑翼', '红点是明信片机位，骑过去自动拍照']
+      : ['W 踩踏，A D 转向，Shift 冲刺', '空格起跳并滑翔，空中再按住可连续扑翼', 'C 换视角，F 拍照，Z 自动骑行，Esc 菜单'];
     L.forEach((t, i) => setTimeout(() => this.state === 'ride' && this.hud.note(t), 1200 + i * 3400));
   }
   _end(r, S) {

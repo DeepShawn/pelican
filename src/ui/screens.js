@@ -12,10 +12,10 @@ import { HAT_COL } from '../entities/rider.js';
 import { LEVELS, NAMES } from '../game/ai.js';
 import { KINDS, MAX, available, newCode, cleanCode, Net } from '../net/net.js';
 import { PRESETS } from '../core/quality.js';
-import { clamp, fmtTime, fmtMeters } from '../core/math.js';
+import { clamp, fmtTime } from '../core/math.js';
+import { km, level, routeDrop, elevations, routeStats, routeGuide } from './route.js';
 
 const css = (c) => `rgb(${c.map((v) => Math.round(255 * Math.pow(clamp(v, 0, 1), 1 / 2.2))).join()})`;
-const km = (m) => (m < 995 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(m < 9950 ? 2 : 1)} km`);
 const cap = (o) => Object.entries(o).map(([k, v]) => [k, v.name]);
 
 // ---------- 路线信息缓存 ----------
@@ -29,7 +29,7 @@ export function info(def) {
       lift: t.lift,
       medals: (laps, downhill) => medalTimes(t, laps, downhill),
       pf: profile(t, 200),
-      g: Float32Array.from({ length: 200 }, (_, i) => t.grade[Math.floor((i / 199) * (t.n - 1))]),
+      g: Float64Array.from({ length: 200 }, (_, i) => t.roadGrade[Math.floor((i / 199) * (t.n - 1))]),
     });
     if (infos.size > 40) infos.delete(infos.keys().next().value);
   }
@@ -81,13 +81,6 @@ export function drawProfile(cv, I, o = {}) {
     }
   }
 }
-const level = (n) =>
-  h(
-    'span.lv',
-    { title: `难度 ${n}/5`, 'aria-label': `难度 ${n}，满分 5` },
-    [1, 2, 3, 4, 5].map((i) => h(i <= n ? 'i.on' : 'i')),
-  );
-
 /** 路线列表。sel：当前 id；on(entry) 选中回调 */
 function routeList(sel, on, o = {}) {
   let tab = String(sel).startsWith('u') ? 'mine' : 'in';
@@ -120,7 +113,7 @@ function routeList(sel, on, o = {}) {
       cv.getContext('2d').drawImage(t, 0, 0);
       add(meta, [`${BIOMES[e.def.biome].name} · ${km(I.st.distance)}`, level(I.st.level)]);
       if (o.downhill) {
-        b.append(h('span.altitude', `海拔 ${fmtMeters(Math.round(I.st.startY))} → ${fmtMeters(Math.round(I.st.finishY))}`));
+        b.append(h('span.altitude', elevations(I.st)));
         if (sel === e.id) b.scrollIntoView({ block: 'nearest' });
       }
     };
@@ -430,7 +423,7 @@ export class UI {
       g0.cv.height = H;
       g0.pf = profile(T, 260);
       g0.nm.textContent = S.w.def.name;
-      g0.sub.textContent = `${S.w.biome.name}，${km(T.len)}，爬升 ${Math.round(T.ascent)} m`;
+      g0.sub.textContent = `${S.w.biome.name}，${km(T.finishS - T.startS)}，${T.drop > 0 ? '净落差 ' + routeDrop(T) : '爬升 ' + Math.round(T.ascent) + ' m'}`;
       const b = (g0.b = document.createElement('canvas'));
       b.width = w;
       b.height = H;
@@ -485,7 +478,7 @@ export class UI {
           K('S / ↓', '刹车，停下后倒车'),
           K('A D / ← →', '转向，车会跟着侧倾'),
           K('Shift', '站起来冲刺，消耗体力'),
-          K('空格', '起跳；空中连按扑翼，按住滑翔'),
+          K('空格', '起跳后按住滑翔，空中再按扑翼'),
           K('E', '使用道具'),
           K('X', '趴低身子，减小风阻'),
           K('V', '回头看'),
@@ -501,7 +494,7 @@ export class UI {
           h('li', '贴近前车能减小风阻，体力也恢复得更快。'),
           h('li', '下坡时按 X 趴低，速度能多出一截。'),
           h('li', '过弯前刹车，弯中再踩。前轮锁死会侧滑。'),
-          h('li', '从跳台起飞后扑翼，可以飞过缺口和对手。'),
+          h('li', '空中连按可多次扑翼，再按住可连续扑翼。每次消耗 7 点体力，落地后恢复。'),
           h('li', '手柄和触屏都支持，手机请横过来玩。'),
         ),
       ),
@@ -544,7 +537,7 @@ export class UI {
     };
     const paint = () => {
       clear(side);
-      const d = { ...cur.def, tunnel: opt.tunnel },
+      const d = { ...cur.def, weather: opt.weather, tunnel: opt.tunnel },
         I = info(d),
         st = I.st;
       const map = downhill ? null : h('canvas.map', { width: 640, height: 330 }),
@@ -557,19 +550,11 @@ export class UI {
           h('div.cap', h('b', d.name), h('span', cur.note || `${BIOMES[d.biome].name}，${SURFACES[d.surface].name}`)),
         ),
         pf,
-        h(
-          'dl.stats',
-          h('div', h('dt', d.closed ? '每圈' : '全程'), h('dd', km(st.distance))),
-          d.drop != null || st.drop > st.climb
-            ? h('div', h('dt', '落差'), h('dd', fmtMeters(d.drop ?? Math.round(st.drop))))
-            : h('div', h('dt', '爬升'), h('dd', `${Math.round(st.climb)} m`)),
-          h('div', h('dt', '最陡'), h('dd', `${Math.round(st.grade * 100)}%`)),
-          h('div', h('dt', '弯道'), h('dd', `${st.turns} 个`)),
-          h('div', h('dt', '难度'), h('dd', level(st.level))),
-        ),
-        st.scaled ? h('p.note', '坡度过陡，骑行场景按比例缩放高度，海拔图保留设定落差。') : null,
+        h('dl.stats', routeStats(st)),
+        routeGuide(st),
       ]);
       const o = h('div.opts');
+      const aiGuide = h('p.ai-guide', { 'aria-live': 'polite' }, LEVELS[L.level]?.hint);
       if (st.tube) {
         pf.before(
           row(
@@ -609,10 +594,12 @@ export class UI {
                 L.level,
                 (v) => {
                   L.level = v;
+                  aiGuide.textContent = LEVELS[v].hint;
                 },
                 { label: '电脑水平' },
               ),
             ),
+            aiGuide,
             row(
               '道具',
               toggle(
@@ -661,8 +648,11 @@ export class UI {
             cap(WEATHER),
             opt.weather,
             (v) => {
+              const scroll = side.scrollTop;
               opt.weather = v;
-              if (timed) rec();
+              paint();
+              side.scrollTop = scroll;
+              side.querySelector('[aria-label="天气"] .on')?.focus({ preventScroll: true });
             },
             { label: '天气' },
           ),
@@ -755,7 +745,7 @@ export class UI {
           downhill: downhill ? routes : null,
           draw: () =>
             a.go('editor', {
-              def: downhill ? { ...cur.def, drop: cur.def.drop ?? Math.round(info(cur.def).st.drop) } : null,
+              def: downhill ? { ...cur.def, drop: cur.def.drop ?? +info(cur.def).st.drop.toFixed(1) } : null,
               from: () => a.go('setup', { mode }),
             }),
           paste: () => this.pasteCode((e) => a.go('setup', { mode, id: e.id })),
@@ -1154,6 +1144,7 @@ export class UI {
                       ),
                     )
                   : null,
+                L.ai ? h('p.ai-guide', LEVELS[L.level]?.hint) : null,
                 row(
                   '道具',
                   toggle(L.items, (v) => net.set({ items: v }), '道具'),
@@ -1255,9 +1246,7 @@ export class UI {
       list,
       h(
         'dl.stats',
-        R.mode === 'downhill'
-          ? h('div', h('dt', '速降落差'), h('dd', fmtMeters(S.w.track.def.drop ?? Math.round(S.w.track.drop))))
-          : null,
+        R.mode === 'downhill' ? h('div', h('dt', '速降落差'), h('dd', routeDrop(S.w.track))) : null,
         S.splits.map((t, i) => h('div', h('dt', `计时点 ${i + 1}`), h('dd', fmtTime(t, 2)))),
         me.best && S.laps > 1 ? h('div', h('dt', '最快圈'), h('dd', fmtTime(me.best, 2))) : null,
         h('div', h('dt', '最高时速'), h('dd', `${Math.round(me.top * 3.6)} km/h`)),

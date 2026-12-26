@@ -370,12 +370,14 @@ export const DOWNHILL = TRACKS.filter((t) => t.id === 'meadow-1' || t.id === 'fj
 function lapTime(t, downhill = false) {
   let s = 0;
   for (let i = 0; i < t.n; i++) {
-    const g = t.grade[i];
+    const run = Math.min((i + 1) * t.ds, t.finishS) - Math.max(i * t.ds, t.startS);
+    if (run <= 0) continue;
+    const g = t.roadGrade[i];
     let pace = 12.6 * (1 - clamp(g * 4.2, -0.35, 0.55));
     // 内置速降沿用原奖牌标准。自定义路线可能接近平路，从平路巡航速度开始估算。
     if (downhill && t.def.drop == null) pace = 20 - g * 42;
     else if (downhill && g < 0) pace = 12.6 - g * 110;
-    s += t.ds / Math.min(t.vmax[i] * 0.93, pace);
+    s += (run * Math.hypot(1, g)) / Math.min(t.vmax[i] * 0.93, pace);
   }
   return s;
 }
@@ -383,7 +385,7 @@ function lapTime(t, downhill = false) {
 export function medalTimes(t, laps, downhill = false) {
   const distance = t.finishS - t.startS;
   const start = !downhill ? 3 : t.def.drop == null ? 17 : clamp(distance / 120, 5, 17);
-  const ref = lapTime(t, downhill) * (t.closed ? laps : distance / t.len) + start;
+  const ref = lapTime(t, downhill) * (t.closed ? laps : 1) + start;
   return [ref * 0.94, ref, ref * (downhill ? 1.13 : 1.08)];
 }
 
@@ -394,8 +396,9 @@ export function trackStats(t) {
     hard = 0,
     br = 0;
   for (let i = 0; i < t.n; i++) {
+    if (i * t.ds < t.startS || i * t.ds > t.finishS) continue;
     const k = Math.abs(t.k[i]);
-    mg = Math.max(mg, Math.abs(t.grade[i]));
+    mg = Math.max(mg, Math.abs(t.roadGrade[i]));
     br += t.bridge[i];
     // 速降路线的长缓弯半径可达 150 米。用两个阈值防止一个弯被重复计数。
     if (k > 0.006 && !inTurn) {
@@ -404,15 +407,37 @@ export function trackStats(t) {
     } else if (k < 0.003) inTurn = false;
     if (k > 0.045) hard++;
   }
-  const km = t.len / 1000,
-    tech = (hard / t.n) * 9 + (turns / Math.max(km, 0.3)) * 0.1,
-    climb = (t.ascent / Math.max(km, 0.3)) * 0.028;
-  const surf = { asphalt: 0, cobble: 0.7, gravel: 0.9 }[t.def.surface] + (t.def.weather === 'rain' ? 0.5 : 0);
+  const distance = t.finishS - t.startS;
+  const km = distance / 1000;
+  // 体力取决于爬升密度与里程。速降的控速难度取决于坡度，而非落差的绝对值。
+  const factors = [
+    [hard ? '急弯' : '连续弯道', (hard / t.n) * 9 + (turns / km) * 0.1, '入弯前减速，出弯再加速'],
+    ['连续爬坡', (t.ascent / km) * 0.022, '缓坡匀速踩踏，陡坡再冲刺'],
+    ['长距离', Math.min(1.2, Math.max(0, km - 3) / 9), '分段冲刺，留体力给后半程'],
+    ['持续下坡', Math.max(0, t.drop / distance) * 14, '提前刹车，留出转弯距离'],
+    ['陡坡', Math.max(0, mg - 0.08) * 9, '进坡前调整车速，避免急转'],
+    [
+      t.def.surface === 'gravel' ? '砂石路' : '石板路',
+      { asphalt: 0, cobble: 0.7, gravel: 0.9 }[t.def.surface] || 0,
+      '减少急转，保持车身稳定',
+    ],
+    ['雨天湿滑', t.def.weather === 'rain' ? 0.7 : 0, '提早减速，弯中轻打方向'],
+  ].sort((a, b) => b[1] - a[1]);
+  const level = clamp(Math.round(factors.reduce((sum, f) => sum + f[1], 0.7)), 1, 5);
+  const reasons = factors
+    .filter((f) => f[1] >= 0.35)
+    .slice(0, 2)
+    .map((f) => f[0]);
+  if (t.def.weather === 'rain' && !reasons.includes('雨天湿滑')) reasons.push('雨天湿滑');
   return {
     len: t.len,
-    distance: t.finishS - t.startS,
-    startY: t.pos(t.startS).altitude,
-    finishY: t.pos(t.finishS).altitude,
+    distance,
+    closed: t.closed,
+    custom: t.def.drop != null,
+    rideLength: t.rideLength,
+    startY: t.startY,
+    finishY: t.finishY,
+    descent: t.descent,
     scaled: !!t.altitude,
     splits: t.splits.map((s) => s / t.len),
     time: lapTime(t),
@@ -423,7 +448,9 @@ export function trackStats(t) {
     turns,
     bridge: br / t.n,
     crossings: t.crossings.length,
-    level: clamp(Math.round(0.7 + tech + climb + surf + Math.max(0, t.drop) / 80), 1, 5),
+    level,
+    reasons: reasons.join('、') || '坡缓弯少',
+    advice: reasons.length ? factors[0][2] : '适合练习转向和冲刺',
   };
 }
 

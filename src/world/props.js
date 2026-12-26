@@ -620,10 +620,17 @@ export class Props {
     this.anim = [];
     this._plan();
   }
-  _solid(x, z, R, y) {
+  _solid(x, z, R, y, top = y + 6) {
     const k = (Math.floor(x / 16) + 512) * 1024 + Math.floor(z / 16) + 512;
     if (!this.col.has(k)) this.col.set(k, []);
-    this.col.get(k).push({ x, z, R, y });
+    this.col.get(k).push({ x, z, R, y, top });
+  }
+  // 桥墩沿路宽方向呈椭圆形。直接使用实际建造的墩位和梁底，立交留空区不设碰撞。
+  addPier(t, i, base, top) {
+    const extent = Math.min(t.hw * 0.62, 2.6) * 0.84 - 0.82;
+    for (const d of [-extent, 0, extent]) {
+      this._solid(t.x[i] - t.tz[i] * d, t.z[i] + t.tx[i] * d, 0.82, base, top);
+    }
   }
   hit(x, z, r, y) {
     const cx = Math.floor(x / 16) + 512,
@@ -631,7 +638,7 @@ export class Props {
     for (let a = -1; a <= 1; a++)
       for (let b = -1; b <= 1; b++) {
         const l = this.col.get((cx + a) * 1024 + cz + b);
-        if (l) for (const o of l) if (Math.hypot(o.x - x, o.z - z) < o.R + r && y > o.y - 1.5 && y < o.y + 6) return o;
+        if (l) for (const o of l) if (Math.hypot(o.x - x, o.z - z) < o.R + r && y > o.y - 1.5 && y < o.top) return o;
       }
     return null;
   }

@@ -15,7 +15,8 @@ import {
 import { trackStats, goodRandom } from '../world/tracks.js';
 import { BIOMES, SURFACES, DRAW_HALF } from '../world/biomes.js';
 import { TOD, WEATHER } from '../gfx/sky.js';
-import { clamp, mod, fmtMeters } from '../core/math.js';
+import { clamp, mod } from '../core/math.js';
+import { routeStats, routeGuide } from './route.js';
 
 const cap = (o) => Object.entries(o).map(([k, v]) => [k, v.name]);
 const SW = {
@@ -120,6 +121,7 @@ export class Editor {
     this.hint = h('p.ehint');
     this.ctx = this.cv.getContext('2d');
     this.stats = h('dl.stats');
+    this.guidance = h('div');
     this.warn = h('p.warn', { role: 'status' });
     this.pf = h('canvas.epf');
     const upd = (k, v, heavy) => {
@@ -158,6 +160,7 @@ export class Editor {
         this.sL.set(1);
       }
       d.drop = value;
+      if (!value) this.downhill.hidden = true;
       this.changed(true);
       this.soon();
     });
@@ -342,6 +345,7 @@ export class Editor {
             '换一片地形',
           ),
           this.stats,
+          this.guidance,
           this.warn,
           h(
             'h3',
@@ -868,37 +872,22 @@ export class Editor {
       this.cost = performance.now() - t0;
     }
     clear(this.stats);
+    const expanded = this.guidance.querySelector('details')?.open;
+    clear(this.guidance);
     const t = this.track;
     let w = '';
     if (t) {
       const s = trackStats(t);
       this.st = s;
-      const D = (a, b) => h('div', h('dt', a), h('dd', b));
-      add(this.stats, [
-        D(d.closed ? '每圈' : '全程', `${(s.distance / 1000).toFixed(2)} km`),
-        d.drop != null || s.drop > s.climb
-          ? D('落差', fmtMeters(d.drop ?? Math.round(s.drop)))
-          : D('爬升', `${Math.round(s.climb)} m`),
-        D('最陡', `${Math.round(s.grade * 100)}%`),
-        D('弯道', `${s.turns} 个`),
-        D(
-          '难度',
-          h(
-            'span.lv',
-            [1, 2, 3, 4, 5].map((i) => h(i <= s.level ? 'i.on' : 'i')),
-          ),
-        ),
-      ]);
+      add(this.stats, routeStats(s));
+      this.guidance.append(routeGuide(s));
+      if (expanded) this.guidance.querySelector('details').open = true;
       if (s.len < MIN_DISTANCE) {
         this.bad = '太短了，至少画 220 米';
       }
       w =
         this.bad ||
-        [
-          s.scaled ? '坡度过陡，骑行场景按比例缩放高度，海拔图保留设定落差' : '',
-          s.crossings ? `${s.crossings} 处交叉会自动建成立交` : '',
-          s.bridge > 0.5 ? '一半以上的路段需要架桥' : '',
-        ]
+        [s.crossings ? `${s.crossings} 处交叉会自动建成立交` : '', s.bridge > 0.5 ? '一半以上的路段需要架桥' : '']
           .filter(Boolean)
           .join('；');
       this.prof = profile(t, 200);
@@ -1102,7 +1091,7 @@ export class Editor {
       const u = i / (n - 1),
         k = Math.min(t.n - 1, Math.floor(u * (t.n - 1))),
         y = Y(p.at(u));
-      g.fillStyle = gradeColor(t.grade[k]);
+      g.fillStyle = gradeColor(t.roadGrade[k]);
       g.fillRect(i * d, y, d + 0.6, H - y);
     }
     if (lo < 0 && BIOMES[this.def.biome].water) {
@@ -1159,16 +1148,16 @@ export class Editor {
       if (!this.def.elev) this.def.elev = new Array(this._hn()).fill(0);
       const i = pick(e);
       const end = this.def.drop != null && (i === 0 || i === this.def.elev.length - 1);
-      this.edrag = { i, y: e.clientY, v: end ? this.def.drop : this.def.elev[i], end, lo: this.er.lo - 18, hi: this.er.hi + 34 };
+      this.edrag = { i, y: e.clientY, v: end ? this.def.drop : this.def.elev[i], end, lo: this.er.lo, hi: this.er.hi };
       this._prof();
       e.preventDefault();
     });
     c.addEventListener('pointermove', (e) => {
       const q = this.edrag;
       if (!q) return;
-      const delta = ((q.y - e.clientY) / this.er.H) * (q.hi - q.lo) * 1.25;
+      const delta = ((q.y - e.clientY) / this.er.H) * (q.hi - q.lo);
       if (q.end) {
-        const value = Math.max(0, Math.round(q.v + (q.i === 0 ? delta : -delta)));
+        const value = Math.max(0, +(q.v + (q.i === 0 ? delta : -delta)).toFixed(2));
         if (!Number.isFinite(value)) return;
         this.def.drop = value;
         this.dropInput.value = value;

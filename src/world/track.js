@@ -772,20 +772,20 @@ export class Track {
     this.crossings = selfCross(this.x, this.z, this.closed, Math.round(36 / this.ds));
   }
 
-  // 只在两道计时门之间分配落差。起跑区和刹车区水平，回头弯比直道平缓。
+  // 让起点位于坡面上，终点前平滑接回刹车区。按两道门之间的积分归一化。
   _descent() {
     const { n, ds, y, k, g0, startS, finishS } = this;
     const run = new Float64Array(n);
-    const fade = (s) =>
-      smooth(2 * ds, Math.max(2 * ds + 1, Math.min(62, (finishS - startS) * 0.25)), Math.min(s - startS, finishS - s));
+    const fade = (s) => smooth(2 * ds, Math.max(2 * ds + 1, Math.min(62, (finishS - startS) * 0.25)), finishS - s);
     for (let i = n - 2; i >= 0; i--) {
       const ease = 1 - 0.68 * smooth(0.003, 0.018, Math.abs(k[i]));
       run[i] = run[i + 1] + ds * ease * fade((i + 0.5) * ds);
     }
-    // 超陡坡的场景使用较小的竖向比例，避免刹车失效、浮点抖动。
-    // 另存完整的米制海拔供剖面、计时点和成绩使用，输入不设固定上限。
+    // 仅压缩超陡坡的场景坐标，防止浮点抖动。下方会在最终路面上还原米制海拔。
     const drop = this.def.drop,
-      total = run[0] || 1,
+      gate = startS / ds,
+      index = Math.floor(gate),
+      total = lerp(run[index], run[index + 1], gate - index) || 1,
       slope = drop / total;
     const height = slope <= 0.3 ? drop : total * (0.3 + 0.1 * (1 - 0.1 / (slope - 0.2)));
     let base = 2.1;
@@ -797,7 +797,7 @@ export class Track {
       const margin = Math.max(0, Math.min(i * ds - startS, finishS - i * ds) - 2 * ds) * 0.08;
       y[i] = height * u + clamp(bump, -margin, margin);
       base = Math.max(base, 2.1 - y[i], g0[i] - y[i] - 3);
-      run[i] = (drop - height) * u;
+      run[i] = Math.min(Number.MAX_VALUE, (drop - height) * u);
     }
     for (let i = 0; i < n; i++) y[i] += base;
     if (height < drop) this.altitude = run;
@@ -948,11 +948,27 @@ export class Track {
     }
     if (custom) this._mountain();
     this._tunnel();
+    // grade 用于路面贴合、碰撞和相机，roadGrade 依据完整海拔，供动力学和仪表使用。
+    if (this.altitude) {
+      for (let i = 0; i < n; i++) this.altitude[i] += y[i];
+      // 起点在采样点之间，超大落差下归一化和插值各自的舍入误差也会放大。
+      // 把误差平移回起点所在的小段，不改变该段的坡度。
+      const gate = this.startS / ds,
+        i = Math.floor(gate);
+      const target = this.def.drop + y[n - 1];
+      const error = target - lerp(this.altitude[i], this.altitude[i + 1], gate - i);
+      if (Math.abs(error) <= 4 * Number.EPSILON * target) {
+        this.altitude[i] += error;
+        this.altitude[i + 1] += error;
+      }
+    }
+    this.roadGrade = this.altitude ? new Float64Array(n) : this.grade;
     for (let i = 0; i < n; i++) {
-      if (this.altitude) this.altitude[i] += y[i];
       const a = this.i(i - 1),
         b = this.i(i + 1);
-      this.grade[i] = (y[b] - y[a]) / (hypot2(x[b] - x[a], z[b] - z[a]) || 1);
+      const run = hypot2(x[b] - x[a], z[b] - z[a]) || 1;
+      this.grade[i] = (y[b] - y[a]) / run;
+      if (this.altitude) this.roadGrade[i] = (this.altitude[b] - this.altitude[a]) / run;
     }
     // 桥：离地较高、跨水或上跨
     const raw = new Uint8Array(n);
@@ -973,16 +989,29 @@ export class Track {
       } else gap++;
     }
     let mn = 1e9,
-      mx = -1e9,
-      asc = 0;
+      mx = -1e9;
     for (let i = 0; i < n; i++) {
       mn = Math.min(mn, y[i]);
       mx = Math.max(mx, y[i]);
-      if (i && y[i] > y[i - 1]) asc += y[i] - y[i - 1];
     }
     this.minY = mn;
     this.maxY = mx;
-    this.ascent = asc;
+    // 计时门可能落在两个采样点之间。只累计两门之间的坡段，环线补上末段。
+    const h = this.altitude || y;
+    this.startY = this.pos(this.startS).altitude;
+    this.finishY = this.closed ? this.startY : this.pos(this.finishS).altitude;
+    this.drop = this.startY - this.finishY;
+    // 仅消除两端高海拔相减时的浮点尾差，不覆盖实际路面的高度变化。
+    const roundoff = 4 * Number.EPSILON * Math.max(Math.abs(this.startY), Math.abs(this.finishY));
+    if (custom && Math.abs(this.drop - this.def.drop) <= roundoff) this.drop = this.def.drop;
+    this.ascent = this.descent = this.rideLength = 0;
+    for (let i = Math.floor(this.startS / ds); i < (this.closed ? n : n - 1) && i * ds < this.finishS; i++) {
+      const run = Math.min(this.finishS, (i + 1) * ds) - Math.max(this.startS, i * ds);
+      const rise = (h[this.i(i + 1)] - h[i]) * (run / ds);
+      this.ascent += Math.max(0, rise);
+      this.descent += Math.max(0, -rise);
+      this.rideLength += Math.hypot(run, rise);
+    }
   }
   // 只替换最长的一段低跨水桥。洞口避开龙门、立交和急弯，进出洞平滑接回原标高。
   _tunnel() {
@@ -1167,6 +1196,7 @@ export class Track {
     o.k = L(this.k);
     o.bank = L(this.bank);
     o.grade = L(this.grade);
+    o.roadGrade = L(this.roadGrade);
     o.bridge = this.bridge[i];
     o.tunnel = !!this.tunnel?.[i];
     if (px !== undefined) {
@@ -1254,8 +1284,10 @@ export class Track {
     for (let q = R - 2; q >= 0; q--) {
       const i = q % n,
         b = this.i(i + 1);
-      const dec = clamp(5.2 * mu + this.grade[i] * G9, 1.5, 8);
-      v[i] = Math.min(v[i], Math.sqrt(v[b] * v[b] + 2 * dec * this.ds));
+      const g = this.roadGrade[i],
+        scale = Math.hypot(1, g);
+      const dec = clamp(5.2 * mu + (g / scale) * G9, 1.5, 8);
+      v[i] = Math.min(v[i], Math.sqrt(v[b] * v[b] + 2 * dec * this.ds * scale));
     }
   }
 
@@ -1263,8 +1295,10 @@ export class Track {
   _features() {
     const rng = new RNG(this.def.seed * 131 + this.n),
       L = this.len;
-    this.drop = this.def.drop ?? this.pos(this.startS).py - this.pos(this.finishS).py;
-    this.splits = this.drop > 100 || this.def.drop > 0 ? [1 / 3, 2 / 3].map((k) => lerp(this.startS, this.finishS, k)) : [];
+    this.splits =
+      this.drop > 100 || (this.def.drop != null && this.drop > 0)
+        ? [1 / 3, 2 / 3].map((k) => lerp(this.startS, this.finishS, k))
+        : [];
     this.ramps = [];
     this.boxes = [];
     this.fish = [];
@@ -1287,7 +1321,7 @@ export class Track {
           const q = s + d;
           if (q > L - 90) break;
           const c = curvy(q, -22, 46);
-          if (c < 0.011 && !isBr(q, -10, 40) && Math.abs(this.grade[this.i(Math.round(q / this.ds))]) < 0.06) {
+          if (c < 0.011 && !isBr(q, -10, 40) && Math.abs(this.roadGrade[this.i(Math.round(q / this.ds))]) < 0.06) {
             best = q;
             break;
           }
