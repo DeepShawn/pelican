@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { h, icon, itemIcon, clear } from './dom.js';
 import { fit, profile, gradeColor } from './map.js';
 import { ITEMS } from '../game/items.js';
-import { clamp, damp, fmtTime } from '../core/math.js';
+import { clamp, damp, fmtTime, fmtMeters } from '../core/math.js';
 
 const TXT = { cannon: '水炮', jelly: '海蜇', ink: '墨汁', gust: '强风' };
 export class Hud {
@@ -141,6 +141,8 @@ export class Hud {
       if (S.gap !== undefined && S.ghost) {
         this._tx(E.gap, `${S.gap >= 0 ? '+' : '−'}${Math.abs(S.gap).toFixed(1)} 秒`);
         E.gap.classList.toggle('up', S.gap < 0);
+      } else if (S.mode === 'downhill' && S.w.track.def.drop > 0) {
+        this._tx(E.gap, `海拔 ${fmtMeters(Math.round(s.gi.altitude))}`);
       } else if (S.timed) this._tx(E.gap, S.medals ? `金牌 ${fmtTime(S.medals[0], 1)}` : '');
       else this._tx(E.gap, '');
     }
@@ -465,7 +467,12 @@ export class Hud {
   msg(k, d) {
     if (k === 'count') this.big(d, '', 'count', 950);
     else if (k === 'go')
-      this.big('出发！', this.S.mode === 'downhill' ? `速降 ${Math.round(this.S.w.track.drop)} m` : '', 'go', 900);
+      this.big(
+        '出发！',
+        this.S.mode === 'downhill' ? `速降 ${fmtMeters(this.S.w.track.def.drop ?? Math.round(this.S.w.track.drop))}` : '',
+        'go',
+        900,
+      );
     else if (k === 'split') this.note(`计时点 ${d.n} · ${fmtTime(d.t, 2)} · ${Math.round(d.v * 3.6)} km/h`);
     else if (k === 'note' || k === 'air') this.note(k === 'air' ? `滞空 ${d.toFixed(1)} 秒` : d);
     else if (k === 'big') this.big(d, '', '', 2600);

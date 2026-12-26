@@ -213,6 +213,8 @@ export function profile(keys) {
   };
 }
 
+export const fmtMeters = (m) => `${Math.abs(m) >= 1e7 ? m.toExponential(3) : +m.toPrecision(9)} m`;
+
 /** 秒 → 1:23.4；d 为小数位数 */
 export const fmtTime = (t, d = 2) => {
   if (!isFinite(t) || t === null) return '--:--';

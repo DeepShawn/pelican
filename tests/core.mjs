@@ -336,4 +336,78 @@ console.log('分享码');
   }).length;
   ok(refused === broken.length, '残缺或被改动的分享码会给出提示而不是崩溃', `${refused}/${broken.length}`);
 }
+console.log('单程里程和起终点落差');
+{
+  const { mountainRoute } = M;
+  const fn = BIOMES.coast.make(77);
+  const make = (distance, drop) => defaultDef({ ...mountainRoute(distance), drop, seed: 77, ramps: false });
+  const long = make(20000, 1890.625);
+  const code = encodeTrack(long);
+  const shared = decodeTrack(code);
+  const t = new Track(shared, fn);
+  ok(
+    t.finishS - t.startS === 20000 &&
+      t.startS > 20 &&
+      t.len - t.finishS > 20 &&
+      Math.abs(t.pos(t.startS).py - t.pos(t.finishS).py - long.drop) < 1e-6 &&
+      t.splits.length === 2 &&
+      t.splits.every((s, i) => Math.abs(s - t.startS - (20000 * (i + 1)) / 3) < 1e-6),
+    '20 公里净赛程和小数落差都落实在计时门上',
+  );
+  ok(
+    code.length < 4000 &&
+      encodeTrack(shared) === code &&
+      shared.drop === long.drop &&
+      shared.distance === 20000 &&
+      t.crossings.length === 0 &&
+      t.x.every((x, i) => Math.abs(x) <= 820 && Math.abs(t.z[i]) <= 820),
+    '分享及联机保留完整路线，折返弯都在可编辑区内',
+    code.length + ' 个字符',
+  );
+  const flat = make(220, 0);
+  const short = new Track(decodeTrack(encodeTrack(flat)), fn);
+  ok(
+    short.drop === 0 && short.finishS - short.startS === 220 && short.minY === short.maxY && !short.splits.length,
+    '零落差与随地形可区分，最短生成路线里程准确',
+  );
+  const gentle = new Track({ ...make(3456, 23.5), elev: [0, 12, -8, 0] }, fn);
+  ok(
+    gentle.splits.length === 2 && Math.abs(gentle.pos(gentle.startS).py - gentle.pos(gentle.finishS).py - 23.5) < 1e-6,
+    '局部拖高路面不改变净落差，短落差也有两个计时点',
+  );
+  const huge = new Track(decodeTrack(encodeTrack(make(1400, 1e100))), fn);
+  ok(
+    huge.drop === 1e100 &&
+      huge.pos(huge.startS).altitude - huge.pos(huge.finishS).altitude === huge.drop &&
+      huge.y.every(Number.isFinite) &&
+      huge.grade.every((g) => Number.isFinite(g) && Math.abs(g) < 0.42),
+    '极大落差在分享码和海拔中保留，骑行坡度可控',
+  );
+  const invalid = [
+    () => mountainRoute(20001),
+    () => mountainRoute(219),
+    () => encodeTrack({ ...long, drop: -2 }),
+    () => encodeTrack({ ...long, drop: Infinity }),
+    () => encodeTrack({ ...long, closed: true }),
+    () => decodeTrack(encodeTrack({ ...long, distance: 1537 })),
+    () => new Track({ ...long, distance: null, pts: [...long.pts, [0, 800]] }, fn),
+  ];
+  ok(
+    invalid.every((f) => {
+      try {
+        f();
+        return false;
+      } catch {
+        return true;
+      }
+    }),
+    '拒绝非法落差、超长手绘路线、超限及伪造里程',
+  );
+  const old = { ...TRACKS[0].def };
+  ok(
+    atob(encodeTrack(old).replace(/-/g, '+').replace(/_/g, '/')).charCodeAt(0) === 1 &&
+      decodeTrack(encodeTrack(old)).drop === null,
+    '普通路线继续使用旧版分享码',
+  );
+}
 done();

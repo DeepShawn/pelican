@@ -34,7 +34,7 @@ export const loadSim = () =>
     import { Brain, LEVELS } from './src/game/ai.js';
     import { World, SURF } from './src/world/world.js';
     import { Terrain } from './src/world/terrain.js';
-    import { Track, randomTrack, defaultDef, encodeTrack, decodeTrack, strokeToPoints, centerline, CLEAR } from './src/world/track.js';
+    import { Track, randomTrack, defaultDef, encodeTrack, decodeTrack, strokeToPoints, mountainRoute, centerline, CLEAR } from './src/world/track.js';
     import { TRACKS } from './src/world/tracks.js';
     import { BIOMES } from './src/world/biomes.js';
     export async function world(def) {
@@ -45,7 +45,7 @@ export const loadSim = () =>
       await w.terrain.build(w.track, async () => {});
       return w;
     }
-    export { Sim, interact, Brain, LEVELS, Track, randomTrack, defaultDef, encodeTrack, decodeTrack, strokeToPoints, centerline, CLEAR, TRACKS, BIOMES };
+    export { Sim, interact, Brain, LEVELS, Track, randomTrack, defaultDef, encodeTrack, decodeTrack, strokeToPoints, mountainRoute, centerline, CLEAR, TRACKS, BIOMES };
   `);
 
 let bad = 0;

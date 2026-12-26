@@ -1,13 +1,17 @@
 // 赛道：把玩家手绘的控制点变成可骑行的 3D 中心线。
 //  控制点 → 向心 Catmull-Rom → 等距重采样 → 曲率限制 → 自相交检测（自动立交）→ 纵坡限制 → 超高 → 赛车线
 import { clamp, lerp, smooth, mod, catmull, RNG, hypot2, wrapAngle } from '../core/math.js';
-import { BIOMES, SURFACES } from './biomes.js';
+import { BIOMES, SURFACES, HALF } from './biomes.js';
 
 const G9 = 9.81;
 const MIN_R = 8.5; // 最小转弯半径（米）
 const MIN_GAP = 13; // 并行路段的最小中心距（米）
 const TRIM = 12; // 削弯时控制点最多挪动的距离（米）
 export const CLEAR = 5.8; // 立交净空
+export const MAX_DISTANCE = 20000; // 起终点之间的米数，不含发车区和终点缓冲区
+export const MIN_DISTANCE = 220;
+const GRID = 30,
+  RUNOUT = 24; // 单程发车区和终点缓冲区
 
 // ---------- 序列化：路线分享码 ----------
 const BI = ['coast', 'alpine', 'autumn', 'desert', 'spring', 'fjord', 'meadow', 'lagoon'],
@@ -21,6 +25,8 @@ export function defaultDef(o = {}) {
     name: '未命名路线',
     pts: [],
     elev: null,
+    drop: null,
+    distance: null,
     closed: true,
     biome: 'coast',
     seed: 7,
@@ -35,7 +41,27 @@ export function defaultDef(o = {}) {
   };
 }
 
+function checkDescent(d) {
+  if (d.drop != null && (d.closed || !Number.isFinite(d.drop) || d.drop < 0)) throw new Error('单程落差须为非负数');
+  if (d.distance != null && (d.closed || !Number.isInteger(d.distance) || d.distance < MIN_DISTANCE || d.distance > MAX_DISTANCE))
+    throw new Error('生成里程须在 0.22 至 20 公里之间');
+}
+
+function gates(def, length) {
+  let startS = def.closed ? 0 : Math.min(GRID, length * 0.1),
+    finishS = def.closed ? length : length - Math.min(RUNOUT, length * 0.08);
+  if (def.distance != null) {
+    // 以终点门消化控制点量化带来的亚米误差。
+    if (Math.abs(length - (def.distance + GRID + RUNOUT)) > 1) throw new Error('路线和里程不一致');
+    startS = GRID;
+    finishS = startS + def.distance;
+  }
+  if (finishS - startS > MAX_DISTANCE) throw new RangeError('路线最长为 20 公里');
+  return { startS, finishS };
+}
+
 export function encodeTrack(d) {
+  checkDescent(d);
   const b = [];
   const u8 = (x) => b.push(x & 255),
     u16 = (x) => {
@@ -50,10 +76,12 @@ export function encodeTrack(d) {
     }
     u8(x);
   };
-  u8(1);
+  // 旧路线逐字节保留原码，已有的计时纪录仍能命中。
+  const ext = (d.drop != null ? 16 : 0) | (d.distance != null ? 32 : 0);
+  u8(ext ? 2 : 1);
   u8(BI.indexOf(d.biome) | (SU.indexOf(d.surface) << 4));
   u8(TI.indexOf(d.tod) | (WE.indexOf(d.weather) << 4));
-  u8((d.closed ? 1 : 0) | (d.elev ? 2 : 0) | (d.ramps ? 4 : 0) | (d.tunnel ? 8 : 0));
+  u8((d.closed ? 1 : 0) | (d.elev ? 2 : 0) | (d.ramps ? 4 : 0) | (d.tunnel ? 8 : 0) | ext);
   u8(Math.round(d.width * 10));
   u8(d.laps);
   u16(d.seed & 65535);
@@ -76,6 +104,12 @@ export function encodeTrack(d) {
     u8(d.elev.length);
     d.elev.forEach((e) => u8(Math.round(e) + 128));
   }
+  if (d.drop != null) {
+    const bytes = new Uint8Array(8);
+    new DataView(bytes.buffer).setFloat64(0, d.drop, true);
+    bytes.forEach(u8);
+  }
+  if (d.distance != null) u16(d.distance);
   let ck = 0;
   for (const x of b) ck = (ck * 31 + x) & 255;
   u8(ck);
@@ -98,7 +132,7 @@ export function decodeTrack(code) {
   const b = Uint8Array.from(s, (c) => c.charCodeAt(0));
   let ck = 0;
   for (let i = 0; i < b.length - 1; i++) ck = (ck * 31 + b[i]) & 255;
-  if (b[0] !== 1 || ck !== b[b.length - 1]) throw new Error('分享码不完整或已损坏');
+  if (![1, 2].includes(b[0]) || ck !== b[b.length - 1]) throw new Error('分享码不完整或已损坏');
   let i = 1;
   const u8 = () => b[i++],
     u16 = () => u8() | (u8() << 8);
@@ -131,7 +165,8 @@ export function decodeTrack(code) {
   const nl = u8();
   d.name = new TextDecoder().decode(b.slice(i, i + nl)) || '未命名路线';
   i += nl;
-  const n = Math.min(u16(), 400);
+  const n = u16();
+  if (n > 400) throw new Error('路线控制点过多');
   let x = 0,
     z = 0;
   for (let k = 0; k < n; k++) {
@@ -144,7 +179,25 @@ export function decodeTrack(code) {
     d.elev = [];
     for (let j = 0; j < k; j++) d.elev.push(u8() - 128);
   }
+  if (b[0] === 2) {
+    if (f & 16) {
+      if (i + 8 >= b.length) throw new Error('落差数据不完整');
+      d.drop = new DataView(b.buffer).getFloat64(i, true);
+      i += 8;
+    }
+    if (f & 32) d.distance = u16();
+    checkDescent(d);
+  }
+  if (i !== b.length - 1) throw new Error('分享码长度不对');
   if (d.pts.length < 2 || d.pts.some((p) => !isFinite(p[0]) || !isFinite(p[1]))) throw new Error('分享码里没有有效路线');
+  // 在写入本地路线或载入世界之前拦下不匹配的计时门和超长路线。
+  let polygon = 0;
+  for (let j = d.closed ? 0 : 1; j < n; j++) {
+    const [x, z] = d.pts[j],
+      [px, pz] = d.pts.at(j - 1);
+    polygon += hypot2(x - px, z - pz);
+  }
+  if (d.distance != null || polygon > MAX_DISTANCE / 2) gates(d, centerline(d.pts, d.closed).len);
   return d;
 }
 
@@ -553,6 +606,42 @@ export function centerline(ctrl, closed, ds = 2) {
   return resample(p, ds, closed);
 }
 
+// 用宽回头弯串起缓弯长直道，20 公里也能留在可编辑、可雕刻的地图内。
+export function mountainRoute(distance) {
+  if (distance == null) throw new Error('请填写生成里程');
+  checkDescent({ distance, closed: false });
+  const length = distance + GRID + RUNOUT,
+    rows = Math.ceil(length / 1480),
+    radius = Math.min(135, 760 / (rows - 1)),
+    half = (length - Math.PI * radius * (rows - 1)) / (2 * rows);
+  const pts = [];
+  const point = (x, z) => pts.push([Math.round(x * 2) / 2, Math.round(z * 2) / 2]);
+  for (let i = 0; i < rows; i++) {
+    const dir = i % 2 ? -1 : 1,
+      z = (2 * i + 1 - rows) * radius;
+    if (!i) point(-half, z);
+    if (half > 250) {
+      const bend = Math.min(half / 12, radius * 0.48) * (i % 3 ? 1 : -1);
+      point(dir * (55 - half), z);
+      point(-dir * half * 0.38, z + bend);
+      point(dir * half * 0.38, z - bend);
+      point(dir * (half - 55), z);
+    }
+    point(dir * half, z);
+    if (i < rows - 1) {
+      for (let j = 1; j <= 8; j++) {
+        const a = (j * Math.PI) / 8;
+        point(dir * (half + radius * Math.sin(a)), z + radius * (1 - Math.cos(a)));
+      }
+    }
+  }
+  // 以平滑后的弧长校准。控制点仍然只用半米精度，分享后几何完全相同。
+  const scale = length / centerline(pts, false).len;
+  for (const p of pts) for (let k = 0; k < 2; k++) p[k] = Math.round(p[k] * scale * 2) / 2;
+  pts.at(-1)[0] += ((rows % 2 ? 1 : -1) * Math.round((length - centerline(pts, false).len) * 2)) / 2;
+  return { pts, distance, closed: false, elev: null, laps: 1 };
+}
+
 /** 去掉手抖，并把偏急的弯削缓；每个点最多挪 TRIM 米，免得把小圈削没了 */
 function smoothOut(p, closed) {
   const N = p.length,
@@ -600,6 +689,7 @@ function smoothOut(p, closed) {
 export class Track {
   /** heightFn(x,z)：自然地形高度 */
   constructor(def, heightFn) {
+    checkDescent(def);
     this.def = def;
     this.closed = def.closed;
     this.hw = def.width / 2;
@@ -609,10 +699,11 @@ export class Track {
       n = (this.n = p.length);
     this.ds = c.ds;
     this.len = def.closed ? c.ds * n : c.ds * (n - 1);
+    Object.assign(this, gates(def, this.len));
     const F = () => new Float32Array(n);
     this.x = F();
     this.z = F();
-    this.y = F();
+    this.y = def.drop == null ? F() : new Float64Array(n);
     this.tx = F();
     this.tz = F();
     this.k = F();
@@ -681,21 +772,94 @@ export class Track {
     this.crossings = selfCross(this.x, this.z, this.closed, Math.round(36 / this.ds));
   }
 
+  // 只在两道计时门之间分配落差。起跑区和刹车区水平，回头弯比直道平缓。
+  _descent() {
+    const { n, ds, y, k, g0, startS, finishS } = this;
+    const run = new Float64Array(n);
+    const fade = (s) =>
+      smooth(2 * ds, Math.max(2 * ds + 1, Math.min(62, (finishS - startS) * 0.25)), Math.min(s - startS, finishS - s));
+    for (let i = n - 2; i >= 0; i--) {
+      const ease = 1 - 0.68 * smooth(0.003, 0.018, Math.abs(k[i]));
+      run[i] = run[i + 1] + ds * ease * fade((i + 0.5) * ds);
+    }
+    // 超陡坡的场景使用较小的竖向比例，避免刹车失效、浮点抖动。
+    // 另存完整的米制海拔供剖面、计时点和成绩使用，输入不设固定上限。
+    const drop = this.def.drop,
+      total = run[0] || 1,
+      slope = drop / total;
+    const height = slope <= 0.3 ? drop : total * (0.3 + 0.1 * (1 - 0.1 / (slope - 0.2)));
+    let base = 2.1;
+    const first = y[0],
+      last = y[n - 1];
+    for (let i = 0; i < n; i++) {
+      const u = run[i] / total;
+      const bump = y[i] - lerp(first, last, i / (n - 1));
+      const margin = Math.max(0, Math.min(i * ds - startS, finishS - i * ds) - 2 * ds) * 0.08;
+      y[i] = height * u + clamp(bump, -margin, margin);
+      base = Math.max(base, 2.1 - y[i], g0[i] - y[i] - 3);
+      run[i] = (drop - height) * u;
+    }
+    for (let i = 0; i < n; i++) y[i] += base;
+    if (height < drop) this.altitude = run;
+  }
+
+  // 在高处托起山体，保留地貌原有的细节。相邻折返段之间按距离加权，
+  // 立交取较低路基的上界，避免高路段的山体封住下方的车道。
+  _mountain() {
+    const { x, z, y, g0, ds } = this;
+    const cell = 8,
+      size = (2 * HALF) / cell + 1,
+      r = 28;
+    const sum = new Float32Array(size * size),
+      weight = new Float32Array(sum.length),
+      cap = new Float32Array(sum.length).fill(Infinity);
+    const stride = Math.max(1, Math.round(cell / ds));
+    for (let i = 0; i < this.n; i += stride) {
+      const cx = (x[i] + HALF) / cell,
+        cz = (z[i] + HALF) / cell;
+      const lift = Math.max(0, y[i] - g0[i] - 1.5) * smooth(12, 55, y[i]);
+      for (let b = Math.max(0, Math.ceil(cz - r)); b <= Math.min(size - 1, cz + r); b++)
+        for (let a = Math.max(0, Math.ceil(cx - r)); a <= Math.min(size - 1, cx + r); a++) {
+          const d2 = (a - cx) ** 2 + (b - cz) ** 2;
+          if (d2 > r * r) continue;
+          const k = b * size + a,
+            w = ((1 - d2 / (r * r)) / (4 + d2)) ** 2;
+          sum[k] += lift * w;
+          weight[k] += w;
+          cap[k] = Math.min(cap[k], lift + Math.max(0, d2 - 2) * 6);
+        }
+    }
+    for (let i = 0; i < sum.length; i++) sum[i] = Math.min(cap[i], sum[i] / (weight[i] + 0.00008));
+    this.lift = (x, z) => {
+      const a = clamp((x + HALF) / cell, 0, size - 1),
+        b = clamp((z + HALF) / cell, 0, size - 1);
+      const i = Math.min(Math.floor(a), size - 2),
+        j = Math.min(Math.floor(b), size - 2);
+      const row = (k) => lerp(sum[k], sum[k + 1], a - i);
+      return lerp(row(j * size + i), row((j + 1) * size + i), b - j);
+    };
+    for (let i = 0; i < this.n; i++) g0[i] += this.lift(x[i], z[i]);
+  }
+
   _elevation(hf) {
     const { n, x, z, y, g0, ds } = this;
+    const custom = this.def.drop != null;
     const water = 0;
     for (let i = 0; i < n; i++) {
-      const a = hf(x[i], z[i]),
-        rx = -this.tz[i],
-        rz = this.tx[i];
+      const a = hf(x[i], z[i]);
       g0[i] = a;
+      if (custom) continue; // 自定义落差时只对手动微调量限坡，保留原地貌作路基。
+      const rx = -this.tz[i],
+        rz = this.tx[i];
       y[i] = Math.max((a * 2 + hf(x[i] + rx * 5, z[i] + rz * 5) + hf(x[i] - rx * 5, z[i] - rz * 5)) / 4, a * 0.6 + 0.2);
     }
     const minY = water + 2.1;
-    for (let i = 0; i < n; i++) y[i] = Math.max(y[i], minY);
-    const sg = Math.round(26 / ds);
-    this._gauss(y, y, sg);
-    this._gauss(y, y, Math.round(sg / 2));
+    if (!custom) {
+      for (let i = 0; i < n; i++) y[i] = Math.max(y[i], minY);
+      const sg = Math.round(26 / ds);
+      this._gauss(y, y, sg);
+      this._gauss(y, y, Math.round(sg / 2));
+    }
     if (this.def.elev && this.def.elev.length > 1) {
       // 玩家自定海拔
       const e = this.def.elev,
@@ -711,7 +875,7 @@ export class Track {
         off[i] = lerp(p, q, s);
       }
       this._gauss(off, off, 6);
-      for (let i = 0; i < n; i++) y[i] = Math.max(y[i] + off[i], minY);
+      for (let i = 0; i < n; i++) y[i] = custom ? off[i] : Math.max(y[i] + off[i], minY);
     }
     const limit = (g) => {
       // 纵坡限制：双向扫描取平均
@@ -733,8 +897,9 @@ export class Track {
       }
       for (let i = 0; i < n; i++) y[i] = (up[i] + dn[i]) / 2;
     };
-    limit(BIOMES[this.def.biome]?.gradeLimit ?? 0.085);
+    limit(custom ? 0.08 : (BIOMES[this.def.biome]?.gradeLimit ?? 0.085));
     this._gauss(y, y, 7);
+    if (custom) this._descent();
     // 立交：让一条从另一条上方通过
     // 夹角太小的（例如同一圈描了两遍）架不起桥，当作并线处理
     const cr = this.crossings
@@ -742,13 +907,17 @@ export class Track {
       .map((c) => {
         let a = c.a,
           b = c.b;
-        if (y[a] > y[b]) [a, b] = [b, a];
+        // 端点固定标高，贴近计时门的交叉口抬高中间路段。
+        if (custom && (a * ds < this.startS + 75 || b * ds > this.finishS - 75)) {
+          if (a * ds > this.startS + 75) [a, b] = [b, a];
+        } else if (y[a] > y[b]) [a, b] = [b, a];
         return { ...c, lo: a, hi: b };
       });
     this.crossings = cr;
     for (let it = 0; it < 5; it++) {
       let worst = 0;
       for (const c of cr) {
+        if (custom && y[c.lo] > y[c.hi] + CLEAR) [c.lo, c.hi] = [c.hi, c.lo];
         const need = CLEAR - (y[c.hi] - y[c.lo]);
         if (need <= 0.05) continue;
         worst = Math.max(worst, need);
@@ -758,24 +927,29 @@ export class Track {
           if (!this.closed && (c.hi + k < 0 || c.hi + k >= n)) continue;
           const i = this.i(c.hi + k),
             d = Math.abs(k) <= flat ? 0 : (Math.abs(k) - flat) / L;
-          y[i] += (need + 0.25) * (1 - smooth(0, 1, d));
+          const pin = custom ? smooth(2 * ds, 68, Math.min(i * ds - this.startS, this.finishS - i * ds)) : 1;
+          y[i] += (need + 0.25) * (1 - smooth(0, 1, d)) * pin;
         }
       }
       if (!worst) break;
     }
-    limit(0.125);
-    this._gauss(y, y, 3);
-    // 近距离重叠的路段（反复涂抹同一处）合并高度
-    if (this._mergeClose()) {
-      limit(0.14);
-      this._gauss(y, y, 2);
+    if (!custom) {
+      limit(0.125);
+      this._gauss(y, y, 3);
+      // 近距离重叠的路段（反复涂抹同一处）合并高度
+      if (this._mergeClose()) {
+        limit(0.14);
+        this._gauss(y, y, 2);
+      }
     }
     for (const c of cr) {
       const f = Math.round((this.hw + 9) / Math.max(c.sin, 0.35) / ds);
       for (let k = -f; k <= f; k++) if (this.closed || (c.hi + k >= 0 && c.hi + k < n)) this.over[this.i(c.hi + k)] = 1;
     }
+    if (custom) this._mountain();
     this._tunnel();
     for (let i = 0; i < n; i++) {
+      if (this.altitude) this.altitude[i] += y[i];
       const a = this.i(i - 1),
         b = this.i(i + 1);
       this.grade[i] = (y[b] - y[a]) / (hypot2(x[b] - x[a], z[b] - z[a]) || 1);
@@ -984,6 +1158,7 @@ export class Track {
     o.x = L(this.x);
     o.z = L(this.z);
     o.y = L(this.y);
+    o.altitude = this.altitude ? L(this.altitude) : o.y;
     let tx = L(this.tx),
       tz = L(this.tz);
     const l = hypot2(tx, tz) || 1;
@@ -1088,10 +1263,8 @@ export class Track {
   _features() {
     const rng = new RNG(this.def.seed * 131 + this.n),
       L = this.len;
-    this.startS = this.closed ? 0 : Math.min(30, L * 0.1);
-    this.finishS = this.closed ? L : L - Math.min(24, L * 0.08);
-    this.drop = this.pos(this.startS).py - this.pos(this.finishS).py;
-    this.splits = this.drop > 100 ? [1 / 3, 2 / 3].map((k) => lerp(this.startS, this.finishS, k)) : [];
+    this.drop = this.def.drop ?? this.pos(this.startS).py - this.pos(this.finishS).py;
+    this.splits = this.drop > 100 || this.def.drop > 0 ? [1 / 3, 2 / 3].map((k) => lerp(this.startS, this.finishS, k)) : [];
     this.ramps = [];
     this.boxes = [];
     this.fish = [];

@@ -186,7 +186,7 @@ async function race() {
     return __app.go('setup', { mode: 'race' });
   });
   await p.getByRole('radio', { name: '速降专项赛' }).click();
-  ok((await p.locator('.downhill .card').count()) === 2, '专项赛只列出两条速降路线');
+  ok((await p.locator('.downhill .card').count()) === 2, '初始专项赛列出两条内置速降路线');
   await p.locator('.card').filter({ hasText: '雪线坠海' }).click();
   await p.getByRole('button', { name: '出发' }).click();
   await loaded(p, 'downhill');
@@ -269,8 +269,8 @@ async function editor() {
   await p.waitForTimeout(150);
   ok(!(await info()).elev?.some((v) => v > 3), 'Ctrl+Z 撤销');
   await p.keyboard.press('Control+y');
-  await p.fill('.eside .tx', '测试弯道');
-  await p.click('text=保存');
+  await p.getByLabel('路线名字').fill('测试弯道');
+  await p.getByRole('button', { name: '保存', exact: true }).click();
   await p.waitForTimeout(200);
   ok(
     (await p.evaluate(() => localStorage.getItem('tour-de-pelican:routes') || '')).includes('测试弯道') ||
@@ -304,6 +304,39 @@ async function editor() {
   await q.keyboard.press('Control+z');
   await q.waitForFunction(() => __app.editor.track && !__app.editor.track.tunnel);
   ok((await q.getByRole('switch', { name: '水下隧道' }).getAttribute('aria-checked')) === 'false', '撤销后恢复原桥面');
+  const drop = q.getByLabel('自定义落差（米）'),
+    km = q.getByLabel('生成里程（公里）');
+  await drop.fill('1234.5');
+  await q.waitForFunction(() => __app.editor.track?.drop === 1234.5 && !__app.editor.track.closed);
+  await km.fill('20.001');
+  const generate = q.getByRole('button', { name: '生成', exact: true });
+  await generate.click();
+  ok(await q.evaluate(() => !__app.editor.def.distance && !__app.editor.kmInput.checkValidity()), '超过 20 公里不会覆盖原路线');
+  await km.fill('20');
+  await generate.click();
+  await q.waitForFunction(() => __app.editor.track?.finishS - __app.editor.track?.startS === 20000);
+  await q.keyboard.press('Control+z');
+  await q.waitForFunction(() => !__app.editor.def.distance && __app.editor.track?.drop === 1234.5);
+  await q.keyboard.press('Control+y');
+  await q.waitForFunction(() => __app.editor.def.distance === 20000);
+  ok((await drop.inputValue()) === '1234.5' && (await km.inputValue()) === '20', '生成长路线能撤销和重做，保留自定义落差');
+  await q.getByLabel('路线名字').fill('二十公里测试');
+  await q.getByRole('button', { name: '保存并进入速降专项赛' }).click();
+  await q.waitForSelector('.downhill .card[aria-pressed="true"]');
+  const stats = await q.locator('.detail .stats').textContent();
+  ok(
+    (await q.locator('.downhill .card[aria-pressed="true"]').textContent()).includes('二十公里测试') &&
+      stats.includes('20.0 km') &&
+      stats.includes('1234.5 m'),
+    '已保存的路线能直接参赛，赛前里程和落差正确',
+  );
+  await q.getByRole('button', { name: '自定义速降' }).click();
+  await q.waitForFunction(() => __app.editor?.track?.drop === 1234.5);
+  await drop.fill('');
+  await q.waitForFunction(
+    () => __app.editor.def.drop === null && __app.editor.track?.drop !== 1234.5 && !__app.editor.track?.altitude,
+  );
+  ok(await q.getByRole('button', { name: '保存并进入速降专项赛' }).isHidden(), '清空落差即可恢复自然地形');
 }
 
 async function online() {
@@ -394,7 +427,7 @@ console.log({ race: '竞速、计时与休闲', editor: '画路线与分享', on
 try {
   await { race, editor, online }[part]();
 } catch (e) {
-  ok(false, '流程中断', e.message.split('\n')[0].slice(0, 300));
+  ok(false, '流程中断', e.stack.slice(0, 700));
 }
 ok(!errors.length, '全程没有报错', errors.slice(0, 3).join(' | '));
 await browser.close();

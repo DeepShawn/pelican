@@ -405,8 +405,9 @@ export function trackStats(t) {
   return {
     len: t.len,
     distance: t.finishS - t.startS,
-    startY: t.pos(t.startS).py,
-    finishY: t.pos(t.finishS).py,
+    startY: t.pos(t.startS).altitude,
+    finishY: t.pos(t.finishS).altitude,
+    scaled: !!t.altitude,
     splits: t.splits.map((s) => s / t.len),
     time: lapTime(t),
     tube: t.tube,

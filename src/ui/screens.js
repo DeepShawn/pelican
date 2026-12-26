@@ -12,7 +12,7 @@ import { HAT_COL } from '../entities/rider.js';
 import { LEVELS, NAMES } from '../game/ai.js';
 import { KINDS, MAX, available, newCode, cleanCode, Net } from '../net/net.js';
 import { PRESETS } from '../core/quality.js';
-import { clamp, fmtTime } from '../core/math.js';
+import { clamp, fmtTime, fmtMeters } from '../core/math.js';
 
 const css = (c) => `rgb(${c.map((v) => Math.round(255 * Math.pow(clamp(v, 0, 1), 1 / 2.2))).join()})`;
 const km = (m) => (m < 995 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(m < 9950 ? 2 : 1)} km`);
@@ -26,6 +26,7 @@ export function info(def) {
     const t = new Track(def, BIOMES[def.biome].make(def.seed));
     infos.set(k, {
       st: trackStats(t),
+      lift: t.lift,
       medals: (laps, downhill) => medalTimes(t, laps, downhill),
       pf: profile(t, 200),
       g: Float32Array.from({ length: 200 }, (_, i) => t.grade[Math.floor((i / 199) * (t.n - 1))]),
@@ -114,11 +115,14 @@ function routeList(sel, on, o = {}) {
     const my = q;
     const fill = () => {
       if (q !== my || !document.contains(b)) return;
-      const t = thumb(e.def, cv.width, cv.height, o.downhill ? { line: 6, pad: 40 } : {});
-      cv.getContext('2d').drawImage(t, 0, 0);
       const I = info(e.def);
-      add(meta, [`${BIOMES[e.def.biome].name} · ${km(o.downhill ? I.st.distance : I.st.len)}`, level(I.st.level)]);
-      if (o.downhill) b.append(h('span.altitude', `海拔 ${Math.round(I.st.startY)} m → ${Math.round(I.st.finishY)} m`));
+      const t = thumb(e.def, cv.width, cv.height, o.downhill ? { line: 6, pad: 40, lift: I.lift } : { lift: I.lift });
+      cv.getContext('2d').drawImage(t, 0, 0);
+      add(meta, [`${BIOMES[e.def.biome].name} · ${km(I.st.distance)}`, level(I.st.level)]);
+      if (o.downhill) {
+        b.append(h('span.altitude', `海拔 ${fmtMeters(Math.round(I.st.startY))} → ${fmtMeters(Math.round(I.st.finishY))}`));
+        if (sel === e.id) b.scrollIntoView({ block: 'nearest' });
+      }
     };
     jobs.push(fill);
     return b;
@@ -135,7 +139,7 @@ function routeList(sel, on, o = {}) {
     q++;
     jobs = [];
     clear(box);
-    const L = o.downhill ? DOWNHILL : tab === 'in' ? TRACKS : store.routes();
+    const L = o.downhill ?? (tab === 'in' ? TRACKS : store.routes());
     if (!L.length)
       add(
         box,
@@ -162,7 +166,18 @@ function routeList(sel, on, o = {}) {
     { label: '路线来源' },
   );
   draw();
-  if (o.downhill) return h('div.routes', h('div.bar', h('b', '速降路线'), h('span', '单人计时 · 2 个计时点')), box);
+  if (o.downhill)
+    return h(
+      'div.routes',
+      h(
+        'div.bar',
+        h('b', '速降路线'),
+        h('span', '单人计时 · 2 个计时点'),
+        h('span.sp'),
+        h('button.lk', { type: 'button', onclick: o.draw }, '自定义速降'),
+      ),
+      box,
+    );
   const paste = h('button.btn.ghost', { type: 'button', onclick: () => o.paste?.() }, icon('link', 20), '分享码');
   return h('div.routes', h('div.bar', tabs, h('span.sp'), o.paste ? paste : null), box);
 }
@@ -503,7 +518,7 @@ export class UI {
     L.sub ??= 'race';
     const downhill = race && L.sub === 'downhill';
     const timed = race && (downhill || L.sub === 'trial');
-    const routes = downhill ? DOWNHILL : all();
+    const routes = downhill ? [...DOWNHILL, ...store.routes().filter((e) => !e.def.closed && e.def.drop > 0)] : all();
     let cur = routes.find((e) => e.id === (id || L.track)) || routes[0];
     const pick = (e) => {
       cur = e;
@@ -544,12 +559,15 @@ export class UI {
         pf,
         h(
           'dl.stats',
-          h('div', h('dt', d.closed ? '每圈' : '全程'), h('dd', km(downhill ? st.distance : st.len))),
-          h('div', h('dt', st.drop > st.climb ? '落差' : '爬升'), h('dd', `${Math.round(Math.max(st.climb, st.drop))} m`)),
+          h('div', h('dt', d.closed ? '每圈' : '全程'), h('dd', km(st.distance))),
+          d.drop != null || st.drop > st.climb
+            ? h('div', h('dt', '落差'), h('dd', fmtMeters(d.drop ?? Math.round(st.drop))))
+            : h('div', h('dt', '爬升'), h('dd', `${Math.round(st.climb)} m`)),
           h('div', h('dt', '最陡'), h('dd', `${Math.round(st.grade * 100)}%`)),
           h('div', h('dt', '弯道'), h('dd', `${st.turns} 个`)),
           h('div', h('dt', '难度'), h('dd', level(st.level))),
         ),
+        st.scaled ? h('p.note', '坡度过陡，骑行场景按比例缩放高度，海拔图保留设定落差。') : null,
       ]);
       const o = h('div.opts');
       if (st.tube) {
@@ -705,7 +723,7 @@ export class UI {
         ),
       );
       requestAnimationFrame(() => {
-        if (map) map.getContext('2d').drawImage(thumb(d, 640, 330, { line: 6, pad: 40, res: 0.6 }), 0, 0);
+        if (map) map.getContext('2d').drawImage(thumb(d, 640, 330, { line: 6, pad: 40, res: 0.6, lift: I.lift }), 0, 0);
         drawProfile(pf, I, { splits: downhill });
       });
     };
@@ -734,8 +752,12 @@ export class UI {
       h(
         'div.two',
         routeList(cur.id, pick, {
-          downhill,
-          draw: () => a.go('editor', { from: () => a.go('setup', { mode }) }),
+          downhill: downhill ? routes : null,
+          draw: () =>
+            a.go('editor', {
+              def: downhill ? { ...cur.def, drop: cur.def.drop ?? Math.round(info(cur.def).st.drop) } : null,
+              from: () => a.go('setup', { mode }),
+            }),
           paste: () => this.pasteCode((e) => a.go('setup', { mode, id: e.id })),
         }),
         side,
@@ -1088,7 +1110,10 @@ export class UI {
             h(
               'div.cap',
               h('b', def?.name || '尚未选择路线'),
-              h('span', def ? `${BIOMES[def.biome].name}，${km(info(def).st.len)}${def.closed ? ` × ${L.laps} 圈` : ''}` : ''),
+              h(
+                'span',
+                def ? `${BIOMES[def.biome].name}，${km(info(def).st.distance)}${def.closed ? ` × ${L.laps} 圈` : ''}` : '',
+              ),
             ),
           ),
           H
@@ -1162,7 +1187,10 @@ export class UI {
               ),
         ),
       ]);
-      if (def) requestAnimationFrame(() => cv.getContext('2d').drawImage(thumb(def, 480, 240, { line: 5, pad: 30 }), 0, 0));
+      if (def)
+        requestAnimationFrame(() =>
+          cv.getContext('2d').drawImage(thumb(def, 480, 240, { line: 5, pad: 30, lift: info(def).lift }), 0, 0),
+        );
     };
     net.onLobby = paint;
     net.onNote = (t) => this.toast(t);
@@ -1227,7 +1255,9 @@ export class UI {
       list,
       h(
         'dl.stats',
-        R.mode === 'downhill' ? h('div', h('dt', '速降落差'), h('dd', `${Math.round(S.w.track.drop)} m`)) : null,
+        R.mode === 'downhill'
+          ? h('div', h('dt', '速降落差'), h('dd', fmtMeters(S.w.track.def.drop ?? Math.round(S.w.track.drop))))
+          : null,
         S.splits.map((t, i) => h('div', h('dt', `计时点 ${i + 1}`), h('dd', fmtTime(t, 2)))),
         me.best && S.laps > 1 ? h('div', h('dt', '最快圈'), h('dd', fmtTime(me.best, 2))) : null,
         h('div', h('dt', '最高时速'), h('dd', `${Math.round(me.top * 3.6)} km/h`)),
@@ -1638,7 +1668,17 @@ export class UI {
     const mk = () => {
       const sx = w / f0.s,
         sz = H / f0.s;
-      base = reliefWindow(def.biome, def.seed, f0.ix(-off), f0.iy(0), sx, sz, Math.round(w / S), Math.round(H / S));
+      base = reliefWindow(
+        def.biome,
+        def.seed,
+        f0.ix(-off),
+        f0.iy(0),
+        sx,
+        sz,
+        Math.round(w / S),
+        Math.round(H / S),
+        def.drop != null ? info(def).lift : null,
+      );
     };
     mk();
     let shown = 0;
