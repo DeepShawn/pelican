@@ -100,14 +100,27 @@ const PAL = {
 
 const cache = new Map();
 /** 渲染任意窗口的晕渲图：世界范围 [x0, x0+sx] × [z0, z0+sz]，w×h 像素 */
-export function reliefWindow(biome, seed, x0, z0, sx, sz, w, h) {
+export function reliefWindow(biome, seed, x0, z0, sx, sz, w, h, lift) {
   const b = BIOMES[biome] || BIOMES.coast,
     P = PAL[biome] || PAL.coast,
     fn = b.make(seed),
     cx = sx / w,
     cz = sz / h;
   const Y = new Float32Array(w * h);
-  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) Y[j * w + i] = fn(x0 + (i + 0.5) * cx, z0 + (j + 0.5) * cz);
+  let peak = 0;
+  for (let j = 0; j < h; j++)
+    for (let i = 0; i < w; i++) {
+      const x = x0 + (i + 0.5) * cx,
+        z = z0 + (j + 0.5) * cz;
+      const y = fn(x, z) + (lift ? lift(x, z) : 0);
+      Y[j * w + i] = y;
+      peak = Math.max(peak, y);
+    }
+  // 高山地图拉开等高线间距，并保留水岸的位置。
+  if (lift && peak > P.s.at(-1)[0]) {
+    const scale = P.s.at(-1)[0] / peak;
+    for (let i = 0; i < Y.length; i++) if (Y[i] > 0) Y[i] *= scale;
+  }
   const cv = document.createElement('canvas');
   cv.width = w;
   cv.height = h;
@@ -243,7 +256,7 @@ export function fit(P, w, h, pad = 18, minSpan = 240) {
 const thumbs = new Map();
 /** 路线缩略图（带晕渲底图），返回 canvas */
 export function thumb(def, w = 320, h = 200, o = {}) {
-  const key = JSON.stringify([def.biome, def.seed, def.pts, def.closed, w, h, o.line]);
+  const key = JSON.stringify([def.biome, def.seed, def.pts, def.closed, def.drop, def.elev, w, h, o.line]);
   if (thumbs.has(key)) return thumbs.get(key);
   const cv = document.createElement('canvas');
   cv.width = w;
@@ -262,7 +275,7 @@ export function thumb(def, w = 320, h = 200, o = {}) {
         0,
       );
   const r = o.res || 0.5,
-    R = reliefWindow(def.biome, def.seed, f.ix(0), f.iy(0), w / f.s, h / f.s, Math.round(w * r), Math.round(h * r));
+    R = reliefWindow(def.biome, def.seed, f.ix(0), f.iy(0), w / f.s, h / f.s, Math.round(w * r), Math.round(h * r), o.lift);
   g.imageSmoothingQuality = 'high';
   g.drawImage(R, 0, 0, w, h);
   if (P.length) {
@@ -289,14 +302,15 @@ export function thumb(def, w = 320, h = 200, o = {}) {
 
 /** 海拔剖面：把 Track 的高度抽样成 n 个点（归一化到 0–1），并返回范围 */
 export function profile(track, n = 160) {
-  const a = new Float32Array(n);
-  let mn = 1e9,
-    mx = -1e9;
+  const a = new Float64Array(n),
+    heights = track.altitude || track.y;
+  let mn = Infinity,
+    mx = -Infinity;
   for (let i = 0; i < n; i++) {
     const f = (i / (n - 1)) * (track.n - 1),
       k = Math.floor(f),
       t = f - k;
-    const y = lerp(track.y[k], track.y[Math.min(k + 1, track.n - 1)], t);
+    const y = lerp(heights[k], heights[Math.min(k + 1, track.n - 1)], t);
     a[i] = y;
     mn = Math.min(mn, y);
     mx = Math.max(mx, y);

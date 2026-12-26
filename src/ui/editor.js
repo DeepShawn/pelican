@@ -1,12 +1,21 @@
 // 路线编辑器：在晕渲地图上手绘或拖点，实时算出弯道、桥梁、立交与海拔，再生成 3D 世界。
 import { h, add, clear, icon, seg, step, toggle, slider, row } from './dom.js';
-import { relief, strokeRoute, startMark, MAP_HALF, profile, gradeColor } from './map.js';
+import { relief, reliefWindow, strokeRoute, startMark, MAP_HALF, profile, gradeColor } from './map.js';
 import { store } from './store.js';
-import { Track, centerline, strokeToPoints, simplify, defaultDef } from '../world/track.js';
+import {
+  Track,
+  centerline,
+  strokeToPoints,
+  simplify,
+  defaultDef,
+  mountainRoute,
+  MIN_DISTANCE,
+  MAX_DISTANCE,
+} from '../world/track.js';
 import { trackStats, goodRandom } from '../world/tracks.js';
 import { BIOMES, SURFACES, DRAW_HALF } from '../world/biomes.js';
 import { TOD, WEATHER } from '../gfx/sky.js';
-import { clamp, mod } from '../core/math.js';
+import { clamp, mod, fmtMeters } from '../core/math.js';
 
 const cap = (o) => Object.entries(o).map(([k, v]) => [k, v.name]);
 const SW = {
@@ -33,7 +42,7 @@ export class Editor {
       ...(o.def ? JSON.parse(JSON.stringify(o.def)) : {}),
     });
     if (!this.id && o.def) this.def.name = o.keep ? o.def.name : `${o.def.name} 改`.slice(0, 12);
-    this.tool = o.def?.pts?.length ? 'edit' : 'draw';
+    this.tool = this.def.distance ? 'pan' : this.def.pts.length ? 'edit' : 'draw';
     this.hist = [];
     this.fut = [];
     this.sel = -1;
@@ -71,6 +80,7 @@ export class Editor {
     this.ro.disconnect();
     removeEventListener('keydown', this.onk);
     clearTimeout(this.tm);
+    clearTimeout(this.ct);
   }
   leave() {
     if (this.dirty && this.def.pts.length > 1)
@@ -125,6 +135,75 @@ export class Editor {
       this.dirty = true;
     });
     this.nm = nm;
+    const drop = (this.dropInput = h('input.tx', {
+      type: 'number',
+      min: 0,
+      step: 'any',
+      inputMode: 'decimal',
+      placeholder: '随地形',
+      value: d.drop ?? '',
+      'aria-label': '自定义落差（米）',
+    }));
+    let typing = false;
+    drop.addEventListener('input', () => {
+      if (!drop.validity.valid) return;
+      const value = drop.value === '' ? null : drop.valueAsNumber;
+      if (value === d.drop) return;
+      if (!typing) this.push();
+      typing = true;
+      if (d.closed && value != null) {
+        d.closed = false;
+        d.elev = null;
+        d.laps = 1;
+        this.sL.set(1);
+      }
+      d.drop = value;
+      this.changed(true);
+      this.soon();
+    });
+    drop.addEventListener('blur', () => {
+      typing = false;
+    });
+    drop.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && drop.reportValidity()) drop.blur();
+    });
+    const km = (this.kmInput = h('input.tx', {
+      type: 'number',
+      required: true,
+      min: MIN_DISTANCE / 1000,
+      max: MAX_DISTANCE / 1000,
+      step: 0.001,
+      inputMode: 'decimal',
+      value: (d.distance ?? MAX_DISTANCE) / 1000,
+      'aria-label': '生成里程（公里）',
+    }));
+    const generate = () => {
+      if (!km.reportValidity() || !drop.reportValidity()) return;
+      this.push();
+      Object.assign(d, mountainRoute(Math.round(km.valueAsNumber * 1000)));
+      this.sL.set(1);
+      this.sel = -1;
+      this._tool('pan');
+      this.fitView();
+      this.changed();
+    };
+    km.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') generate();
+    });
+    this.downhill = h(
+      'button.btn.ghost.w',
+      {
+        type: 'button',
+        hidden: true,
+        onclick: () => {
+          if (!this.save()) return;
+          store.last.sub = 'downhill';
+          this.app.go('setup', { mode: 'race', id: this.id });
+        },
+      },
+      icon('flag', 18),
+      '保存并进入速降专项赛',
+    );
     const bio = h('div.pick.bio');
     Object.entries(BIOMES).forEach(([k, b]) => {
       const e = h(
@@ -208,6 +287,8 @@ export class Editor {
               if (d.pts.length < 3) return;
               this.push();
               d.closed = !d.closed;
+              d.distance = null;
+              if (d.closed) d.drop = null;
               d.elev = null;
               this.changed();
             }),
@@ -222,6 +303,7 @@ export class Editor {
               if (!d.pts.length) return;
               this.push();
               d.pts = [];
+              d.distance = null;
               d.elev = null;
               this._tool('draw');
               this.changed();
@@ -235,6 +317,14 @@ export class Editor {
         h(
           'div.escroll',
           nm,
+          h(
+            'div.route-plan',
+            h('label', '自定义落差（米）', drop),
+            h('label', '生成里程 (km)', km),
+            h('button.btn', { type: 'button', onclick: generate, title: '按里程重新生成单程路线，可撤销' }, '生成'),
+          ),
+          h('p.note', '落差不限，填写后改为单程，留空随地形。生成会替换路线，最长 20 公里，可撤销。'),
+          this.downhill,
           h('h3', '地貌'),
           bio,
           h(
@@ -264,6 +354,7 @@ export class Editor {
                 onclick: () => {
                   this.push();
                   d.elev = null;
+                  d.drop = null;
                   this.changed();
                 },
               },
@@ -302,6 +393,8 @@ export class Editor {
     return { ...this.def, name: this.def.name || '我的路线' };
   }
   ok() {
+    if (!this.dropInput.reportValidity()) return false;
+    if (this.ct) this.changed();
     if (!this.track || this.bad) {
       this.app.ui.toast(this.bad || '先在地图上画一条路线', 1);
       return false;
@@ -332,8 +425,8 @@ export class Editor {
 
   // ---------- 历史 ----------
   snap() {
-    const { pts, elev, closed, biome, seed, tod, weather, surface, width, laps, ramps, tunnel } = this.def;
-    return JSON.stringify({ pts, elev, closed, biome, seed, tod, weather, surface, width, laps, ramps, tunnel });
+    const { pts, elev, closed, drop, distance, biome, seed, tod, weather, surface, width, laps, ramps, tunnel } = this.def;
+    return JSON.stringify({ pts, elev, closed, drop, distance, biome, seed, tod, weather, surface, width, laps, ramps, tunnel });
   }
   push() {
     this.hist.push(this.snap());
@@ -343,8 +436,15 @@ export class Editor {
   }
   _restore(s) {
     const o = JSON.parse(s),
+      refit = o.distance !== this.def.distance,
       re = o.biome !== this.def.biome || o.seed !== this.def.seed;
     Object.assign(this.def, o);
+    if (refit) {
+      if (o.pts.length > 1) this.fitView();
+      else this.fitAll();
+      this._tool(o.distance ? 'pan' : o.pts.length ? 'edit' : 'draw');
+    }
+    this.kmInput.value = (o.distance ?? MAX_DISTANCE) / 1000;
     this.sel = -1;
     if (re) this._terrain();
     this.sTod.set(o.tod);
@@ -435,7 +535,7 @@ export class Editor {
     this.view = {
       x: (a + b) / 2,
       z: (c + e) / 2,
-      s: Math.min((this.W - 110) / Math.max(240, b - a), (this.H - 190) / Math.max(240, e - c), 2),
+      s: Math.max(0.08, Math.min((this.W - 70) / Math.max(240, b - a), (this.H - 136) / Math.max(240, e - c), 2)),
     };
   }
   X(x) {
@@ -464,7 +564,7 @@ export class Editor {
     const wx = this.ix(x),
       wz = this.iz(y),
       v = this.view;
-    v.s = clamp(v.s * k, 0.22, 5);
+    v.s = clamp(v.s * k, Math.min(0.22, Math.max(0.08, (this.H - 136) / (2 * MAP_HALF))), 5);
     v.x = wx - (x - this.W / 2) / v.s;
     v.z = wz - (y - this.H / 2) / v.s;
     v.x = clamp(v.x, -MAP_HALF, MAP_HALF);
@@ -532,7 +632,12 @@ export class Editor {
       } else {
         const i = this._onLine(x, y);
         if (i >= 0) {
+          if (this.def.pts.length >= 400) {
+            this.app.ui.toast('控制点已满，请先删除一些点', 1);
+            return;
+          }
           this.push();
+          this.def.distance = null;
           this.def.pts.splice(i, 0, [Math.round(wx * 2) / 2, Math.round(wz * 2) / 2]);
           this.sel = i;
           drag = { k: 'pt', i, x: wx, z: wz, from: this.def.pts.map((p) => p.slice()), solo: e.shiftKey };
@@ -587,6 +692,7 @@ export class Editor {
         const mv = (i, k) => {
           this.def.pts[i] = [Math.round(lim(F[i][0] + dx * k) * 2) / 2, Math.round(lim(F[i][1] + dz * k) * 2) / 2];
         };
+        this.def.distance = null;
         mv(drag.i, 1);
         if (!drag.solo)
           for (const s of [-1, 1]) {
@@ -670,6 +776,7 @@ export class Editor {
       return;
     }
     this.push();
+    this.def.distance = null;
     this.def.pts.splice(i, 1);
     this.sel = -1;
     this.changed();
@@ -690,10 +797,11 @@ export class Editor {
       this.draw();
       return;
     }
-    if (r.pts.length > 380) r.pts = simplify(r.pts, 3.5).slice(0, 380);
+    for (let eps = 4.5; r.pts.length > 380; eps *= 1.25) r.pts = simplify(r.pts, eps);
     this.push();
+    this.def.distance = null;
     this.def.pts = r.pts;
-    this.def.closed = r.closed;
+    this.def.closed = r.closed && this.def.drop == null;
     this.def.elev = null;
     this.changed();
     this._laps();
@@ -709,7 +817,8 @@ export class Editor {
     this.push();
     const b = BIOMES[this.def.biome];
     this.def.pts = goodRandom(this.fn, !!b.water);
-    this.def.closed = true;
+    this.def.distance = null;
+    this.def.closed = this.def.drop == null;
     this.def.elev = null;
     this.fitView();
     this.changed();
@@ -722,7 +831,8 @@ export class Editor {
     this.b.undo.disabled = !this.hist.length;
     this.b.redo.disabled = !this.fut.length;
     this.b.loop.classList.toggle('on', this.def.closed && this.def.pts.length > 2);
-    this.lk.hidden = !this.def.elev;
+    this.lk.hidden = !this.def.elev && this.def.drop == null;
+    if (document.activeElement !== this.dropInput) this.dropInput.value = this.def.drop ?? '';
     this.line = this.def.pts.length > 1 ? centerline(this.def.pts, this.def.closed, 5).pts : null;
     if (live && this.cost > 45) {
       this.draw();
@@ -752,8 +862,8 @@ export class Editor {
       const t0 = performance.now();
       try {
         this.track = new Track(d, this.fn);
-      } catch {
-        this.bad = '这条路线算不出来，换个画法试试';
+      } catch (e) {
+        this.bad = e instanceof RangeError ? e.message : '这条路线算不出来，换个画法试试';
       }
       this.cost = performance.now() - t0;
     }
@@ -765,8 +875,10 @@ export class Editor {
       this.st = s;
       const D = (a, b) => h('div', h('dt', a), h('dd', b));
       add(this.stats, [
-        D(d.closed ? '每圈' : '全程', `${(s.len / 1000).toFixed(2)} km`),
-        s.drop > s.climb ? D('落差', `${Math.round(s.drop)} m`) : D('爬升', `${Math.round(s.climb)} m`),
+        D(d.closed ? '每圈' : '全程', `${(s.distance / 1000).toFixed(2)} km`),
+        d.drop != null || s.drop > s.climb
+          ? D('落差', fmtMeters(d.drop ?? Math.round(s.drop)))
+          : D('爬升', `${Math.round(s.climb)} m`),
         D('最陡', `${Math.round(s.grade * 100)}%`),
         D('弯道', `${s.turns} 个`),
         D(
@@ -777,16 +889,33 @@ export class Editor {
           ),
         ),
       ]);
-      if (s.len < 220) {
+      if (s.len < MIN_DISTANCE) {
         this.bad = '太短了，至少画 220 米';
-      } else if (s.len > 10000) this.bad = '太长了，请控制在 10 公里以内';
+      }
       w =
         this.bad ||
-        [s.crossings ? `${s.crossings} 处交叉会自动建成立交` : '', s.bridge > 0.5 ? '一半以上的路段需要架桥' : '']
+        [
+          s.scaled ? '坡度过陡，骑行场景按比例缩放高度，海拔图保留设定落差' : '',
+          s.crossings ? `${s.crossings} 处交叉会自动建成立交` : '',
+          s.bridge > 0.5 ? '一半以上的路段需要架桥' : '',
+        ]
           .filter(Boolean)
           .join('；');
       this.prof = profile(t, 200);
     } else this.prof = null;
+    this.downhill.hidden = !(d.drop > 0 && !this.bad);
+    if (t?.lift) {
+      clearTimeout(this.tm);
+      this.tm = setTimeout(() => {
+        const h = MAP_HALF;
+        this.map = { canvas: reliefWindow(d.biome, d.seed, -h, -h, 2 * h, 2 * h, 420, 420, t.lift) };
+        this.draw();
+      }, 140);
+      this.lifted = true;
+    } else if (this.lifted) {
+      this.lifted = false;
+      this._terrain();
+    }
     this.sTunnel.disabled = !t?.tube && !d.tunnel;
     this.tunnelRow.querySelector('small').textContent = t?.tube
       ? `跨水 ${Math.round(t.tube.length)} 米 · 最深 ${t.tube.depth} 米`
@@ -1029,14 +1158,21 @@ export class Editor {
       this.push();
       if (!this.def.elev) this.def.elev = new Array(this._hn()).fill(0);
       const i = pick(e);
-      this.edrag = { i, y: e.clientY, v: this.def.elev[i], lo: this.er.lo - 18, hi: this.er.hi + 34 };
+      const end = this.def.drop != null && (i === 0 || i === this.def.elev.length - 1);
+      this.edrag = { i, y: e.clientY, v: end ? this.def.drop : this.def.elev[i], end, lo: this.er.lo - 18, hi: this.er.hi + 34 };
       this._prof();
       e.preventDefault();
     });
     c.addEventListener('pointermove', (e) => {
       const q = this.edrag;
       if (!q) return;
-      this.def.elev[q.i] = Math.round(clamp(q.v + ((q.y - e.clientY) / this.er.H) * (q.hi - q.lo) * 1.25, -60, 90));
+      const delta = ((q.y - e.clientY) / this.er.H) * (q.hi - q.lo) * 1.25;
+      if (q.end) {
+        const value = Math.max(0, Math.round(q.v + (q.i === 0 ? delta : -delta)));
+        if (!Number.isFinite(value)) return;
+        this.def.drop = value;
+        this.dropInput.value = value;
+      } else this.def.elev[q.i] = Math.round(clamp(q.v + delta, -60, 90));
       this.soon();
     });
     const up = () => {

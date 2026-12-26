@@ -1419,6 +1419,30 @@ kbd {
   display: flex;
   align-items: baseline;
 }
+.route-plan {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: end;
+  margin: 12px 0 6px;
+}
+.route-plan label {
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.route-plan input,
+.route-plan .btn {
+  min-height: 40px;
+  padding: 6px 10px;
+  margin-top: 4px;
+}
+.route-plan input:invalid {
+  border-color: var(--coral);
+}
+.route-plan + .note {
+  margin: 0 0 8px;
+}
 .bio {
   grid-template-columns: repeat(4, 1fr);
   gap: 6px;

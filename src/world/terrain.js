@@ -65,7 +65,7 @@ export class Terrain {
     // 粗网格求值，再双三次插值到 2 m
     const C = N / 2 + 4,
       base = new Float32Array(C * C),
-      fn = this.fn;
+      fn = track?.lift ? (x, z) => this.fn(x, z) + track.lift(x, z) : this.fn;
     for (let j = 0; j < C; j++) {
       const z = -HALF + (j - 1) * CELL * 2;
       for (let i = 0; i < C; i++) base[j * C + i] = fn(-HALF + (i - 1) * CELL * 2, z);
@@ -93,7 +93,8 @@ export class Terrain {
     if (track) this._carve(track);
     await tick();
     const F = (this.F = new Float32Array(FN * FN));
-    for (let j = 0; j < FN; j++) for (let i = 0; i < FN; i++) F[j * FN + i] = fn(-FAR_HALF + i * FCELL, -FAR_HALF + j * FCELL);
+    for (let j = 0; j < FN; j++)
+      for (let i = 0; i < FN; i++) F[j * FN + i] = this.fn(-FAR_HALF + i * FCELL, -FAR_HALF + j * FCELL);
     await tick();
   }
 
