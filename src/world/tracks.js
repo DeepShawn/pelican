@@ -448,6 +448,7 @@ export function trackStats(t) {
     turns,
     bridge: br / t.n,
     crossings: t.crossings.length,
+    junctions: t.junctions.length,
     level,
     reasons: reasons.join('、') || '坡缓弯少',
     advice: reasons.length ? factors[0][2] : '适合练习转向和冲刺',

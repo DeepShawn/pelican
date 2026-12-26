@@ -218,7 +218,7 @@ export class Session {
     this.ord.forEach((e, i) => {
       e.pos = i + 1;
     });
-    if (this.mode === 'free') this._me.auto = new Brain(this._me.sim, { level: LEVELS[1], seed: 9, relax: 1 });
+    if (this.mode === 'free') this._me.auto = new Brain(this._me.sim, { level: LEVELS[1], seed: 9, relax: 1, assist: true });
   }
 
   /** 车库换装：重建自己的骑手模型 */
@@ -382,7 +382,7 @@ export class Session {
           this.items && !s.item ? this.pk.boxes : null,
         );
       else if (this.auto || (e.fin && this.phase === 'done')) {
-        const b = e.auto || (e.auto = new Brain(s, { level: LEVELS[1], seed: 9, relax: 1 }));
+        const b = e.auto || (e.auto = new Brain(s, { level: LEVELS[1], seed: 9, relax: 1, assist: true }));
         inp = b.think(dt, list, 0);
         if (cmd && !e.fin && (Math.abs(cmd.steer) > 0.3 || cmd.brake > 0.3)) inp = cmd;
         else if (cmd && !e.fin) inp = { ...inp, jump: cmd.jump, hold: cmd.hold };
@@ -565,12 +565,12 @@ export class Session {
         e.lap = clamp(Math.floor(s.prog / L), 0, this.laps - 1);
         continue;
       }
-      if (!e.remote && s.cut > 3) {
+      if (!e.remote && s.cut > 3 && !(e.me && s.returning)) {
         s.cut = 0;
         s.respawn();
         if (e.me) this.say('note', '偏离赛道，已送回');
       }
-      if (e.me && s.offT > 9 && s.v < 3) {
+      if (e.me && !s.returning && s.offT > 9 && s.v < 3) {
         s.respawn();
       }
       const lap = T.closed ? Math.floor(Math.max(0, s.prog) / L) : 0;
@@ -880,7 +880,7 @@ export class Session {
             this.app.input.rumble(1, 350);
             this.say('crash', v.kind);
           }
-        } else if (v.type === 'respawn' && e.me) {
+        } else if ((v.type === 'respawn' || v.type === 'standUp') && e.me) {
           this.rig.reset();
         } else if (v.type === 'splash' && near) {
           fx.splash(s.x, 0, s.z, 0.75);
@@ -1085,6 +1085,7 @@ export class Session {
       inp = this.app.input,
       g = this._ground();
     const inside = me.sim.gi.tunnel;
+    this.w.road.updateGuide?.(me.sim.s, me.sim.onRoad && !this.orbit && this.mode !== 'demo' && this.phase !== 'done');
     this.rig.tunnel = inside ? this.w.track : null;
     if (this.amb) this.amb.mesh.visible = !inside;
     this.app.post.u.uWetLens.value = !inside && this.w.weather === 'rain' ? 0.6 : 0;

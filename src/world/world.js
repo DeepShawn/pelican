@@ -221,7 +221,7 @@ export class World {
     o.water = false;
     if (al < hw + (br ? 0.9 : 0.6) && Math.abs(along) < 2.5) {
       const lc = clamp(o.lat, -hw, hw),
-        dy = o.y - lc * Math.tan(o.bank) - 0.012 * Math.abs(lc);
+        dy = o.y - lc * Math.tan(o.bank) - (o.junction ? 0 : 0.012 * Math.abs(lc));
       // 在海面从上方经过隧道时，不能被吸到玻璃下方的车道上。
       if (dy - y < 1.25 && (!br || (o.tunnel ? !fromWater && y - dy < t.tube.wall + 0.3 : y - dy < 40))) {
         on = true;
@@ -250,7 +250,7 @@ export class World {
         o.gy = gy;
         o.surfKey = this.def.surface;
         o.surface = SURF[this.def.surface];
-        if (br && (o.tunnel || y - dy < 1.45)) o.rail = hw + 0.02;
+        if (br && !o.junction && (o.tunnel || y - dy < 1.45)) o.rail = hw + 0.02;
       }
     }
     if (!on && this.hasWater && th < -0.16) {
@@ -276,7 +276,7 @@ export class World {
       o.wall = sl > 1.5 ? 1 : 0;
     }
     // 路侧的波形护栏与赛事围栏：在路肩外侧拦住骑手
-    if (!br && al > hw - 0.2 && al < hw + 2.4 && Math.abs(along) < 3 && y - o.y < 1.2 && o.y - y < 1.5) {
+    if (!br && !o.junction && al > hw - 0.2 && al < hw + 2.4 && Math.abs(along) < 3 && y - o.y < 1.2 && o.y - y < 1.5) {
       const q = o.lat > 0 ? 1 : 0;
       if (this.road?.railMask?.[q][o.i]) o.rail = hw + 0.7;
       else if (this.fence?.[q][o.i]) o.rail = hw + 1.2;

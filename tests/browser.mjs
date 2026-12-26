@@ -126,6 +126,52 @@ async function race() {
   await loaded(p, 'trial');
   ok(await S(p, '!!S.ghost'), '第二次有自己的幽灵陪跑');
 
+  const tree = await p.evaluate(() => {
+    const { session: S, hud } = __app,
+      s = S.me.sim,
+      w = S.w,
+      t = w.track;
+    hud.show();
+    const cyan = () => {
+      hud._mini();
+      const c = hud.e.mini,
+        pixels = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      for (let i = 0; i < pixels.length; i += 4)
+        if (pixels[i] < 95 && pixels[i + 1] > 240 && pixels[i + 2] > 215 && pixels[i + 3] > 170) return true;
+      return false;
+    };
+    // 从路边朝实际生成的树干骑行。等待时间要超过比赛的离路自动复位阈值。
+    for (const h of w.veg.trees) {
+      if (h.sp >= w.veg.rockSp || h.y < 2 || w.hit(h.x, h.z, 0.1, h.y) !== h || !h.tree) continue;
+      const a = t.locate(h.x, h.z);
+      if (a.bridge || Math.abs(a.lat) < 12 || Math.abs(a.lat) > 24) continue;
+      const d = Math.hypot(h.x - a.x, h.z - a.z),
+        dx = (h.x - a.x) / d,
+        dz = (h.z - a.z) / d;
+      const x = h.x - 3 * dx,
+        z = h.z - 3 * dz,
+        y = w.terrain.heightAt(x, z);
+      if (Math.abs(y - h.y) > 0.6 || w.hit(x, z, 1, y)) continue;
+      s.place(a.s);
+      Object.assign(s, { x, y, z, v: 12, vx: 12 * dx, vz: 12 * dz, yaw: Math.atan2(-dx, -dz), ghostT: 0, prog: a.s });
+      w.ground(x, z, y + 0.3, s.gi);
+      for (let i = 0; i < 60 && !s.crash; i++) s.step(1 / 120, {});
+      if (s.crashKind !== 'tree') continue;
+      const fall = [s.x, s.z];
+      for (let i = 0; i < 1440; i++) {
+        s.step(1 / 120, { brake: 1 });
+        if (i % 4 === 3) S._rules(1 / 30, 1 / 30);
+      }
+      const result = { here: !s.crash && !s.onRoad && Math.hypot(s.x - fall[0], s.z - fall[1]) < 1, arrow: cyan() };
+      S.respawnMe();
+      result.back = s.onRoad && !cyan();
+      return result;
+    }
+    return {};
+  });
+  ok(tree.here, '计时赛撞到树干后停留 12 秒仍在原处');
+  ok(tree.arrow && tree.back, '离路时小地图有青色方向箭头，手动回到赛道后消失');
+
   await p.evaluate((d) => __app.ride({ mode: 'free', def: d }), loop({ tod: 'dusk' }));
   await loaded(p, 'free');
   await run(p, 2);

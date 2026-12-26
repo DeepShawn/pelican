@@ -103,6 +103,56 @@ console.log('骑行物理');
   ok(s.v < 2 && s.s < 300.06, '腾空后仍能撞到高于车轮的障碍物');
   w.props.hit = () => null;
 
+  console.log('撞树就地起身');
+  for (const free of [true, false]) {
+    const bike = new Sim(w);
+    const tree = T.pos(304, free ? -18 : 18);
+    const trunk = { x: tree.px, z: tree.pz, y: 3, tree: true, R: 0.45 };
+    w.veg.hit = (x, z, r) => (Math.hypot(x - trunk.x, z - trunk.z) < trunk.R + r ? trunk : null);
+    bike.place(300, free ? -18 : 18, 12);
+    bike.free = free;
+    bike.safeS = 280;
+    bike.prog = 300;
+    run(bike, 1, {}, () => !bike.crash);
+    const x = bike.x,
+      z = bike.z,
+      prog = bike.prog;
+    const hit = bike.crashKind === 'tree';
+    run(bike, 2, {});
+    const target = bike.returnTarget();
+    ok(
+      hit &&
+        !bike.onRoad &&
+        !bike.crash &&
+        Math.hypot(bike.x - x, bike.z - z) < 1 &&
+        bike.safeS === 280 &&
+        Math.abs(bike.prog - prog) < 1 &&
+        bike.returning &&
+        bike.events.some((e) => e.type === 'standUp') &&
+        !bike.events.some((e) => e.type === 'respawn'),
+      (free ? '休闲' : '比赛') + '撞树后就地起身，保留里程和安全点',
+    );
+    ok(
+      target && Math.abs(T.locate(target.x, target.z).lat) < 0.01 && (target.z - bike.z) * (free ? 1 : -1) > 0,
+      '回程指向相应一侧的路面',
+    );
+    if (free) {
+      run(bike, 4, { throttle: 1 }, () => !bike.onRoad);
+      ok(
+        bike.onRoad && bike.v > 3 && !bike.returning && !bike.returnTarget() && bike.stats.crash === 1,
+        '踩踏能脱离树干，回到路面后指引消失',
+      );
+    } else {
+      run(bike, 10, {});
+      bike.respawn();
+      ok(
+        bike.onRoad && !bike.returning && Math.abs(bike.s - 280) < 0.1 && Math.abs(bike.prog - 280) < 0.1,
+        '仍可手动返回安全点并校正里程',
+      );
+    }
+    w.veg.hit = () => null;
+  }
+
   console.log('大世界与落水');
   const away = (x, z, y, yaw, v) => {
     s.place(250);
@@ -285,6 +335,49 @@ console.log('玩家手绘');
     同一圈描两遍: loop(2, 8),
     乱涂一气: { pts: mess, closed: true },
   };
+  // 交叉的引桥曾互相叠加，整圈路会飘到数百万米高。
+  const dense = Array.from({ length: 39 }, (_, i) => [
+    Math.cos(i * 2.4) * (30 + (i * 8 * 24) / 39),
+    Math.sin(i * 2.4) * (24 + (i * 6.4 * 24) / 39),
+  ]);
+  const def = decodeTrack(encodeTrack(defaultDef({ pts: dense, biome: 'spring', seed: 7 })));
+  const net = await M.world(def),
+    track = net.track;
+  const joins = track.junctions;
+  ok(
+    joins.length > 100 && track.maxY < 100 && Math.max(...Array.from(track.grade, Math.abs)) < 0.17,
+    '密集手绘交叉不会反复抬高引桥',
+    `${joins.length} 处平交，最高 ${track.maxY.toFixed(1)} 米`,
+  );
+  ok(
+    joins.every(
+      ({ a, b }) =>
+        Math.abs(track.y[a] - track.y[b]) < 0.02 &&
+        [a, b].every((i) => {
+          const g = net.ground(track.x[i], track.z[i], track.y[i] + 0.35, { fi: i });
+          return g.on && !g.rail && g.junction && !g.bank && !g.ramp;
+        }),
+    ),
+    '两侧平交路面等高且无横穿路口的护栏和跳台',
+  );
+  for (const drop of [0, 30, 100000]) {
+    const track = new Track(defaultDef({ pts: mess, closed: false, drop, biome: 'spring', seed: 7 }), BIOMES.spring.make(7));
+    const start = track.pos(track.startS).altitude,
+      finish = track.pos(track.finishS).altitude;
+    ok(
+      Math.abs(start - finish - drop) < 1e-6 &&
+        track.junctions.every((c) => Math.abs(track.y[c.a] - track.y[c.b]) < 0.02) &&
+        track.crossings.every((c) => track.y[c.hi] - track.y[c.lo] >= CLEAR - 0.45) &&
+        Math.max(...Array.from(track.grade, Math.abs)) < 0.43,
+      `密集交叉保持 ${drop} 米落差，计时门附近不产生错层`,
+    );
+  }
+  const pen = strokeToPoints([...dense, dense[0]]);
+  const drawn = new Track(defaultDef({ ...pen, biome: 'spring', seed: 7 }), BIOMES.spring.make(7));
+  ok(
+    drawn.junctions.length > 0 && drawn.maxY < 100 && drawn.crossings.every((c) => drawn.y[c.hi] - drawn.y[c.lo] >= CLEAR - 0.45),
+    '手绘抽稀后保留的跨线桥仍有净空',
+  );
   for (const [name, d] of Object.entries(nasty)) {
     const t0 = performance.now();
     const N = new Track(defaultDef({ pts: d.pts, closed: d.closed, biome: 'spring' }), BIOMES.spring.make(7));

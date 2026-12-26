@@ -245,6 +245,7 @@ export class Vegetation {
             bd = d;
             best = t;
             best.R = R;
+            best.tree = t.sp < this.rockSp;
           }
         }
       }
@@ -270,7 +271,7 @@ export class Vegetation {
       }`;
     const fade = (lod) => IGN + (lod ? 'if ( vFd.x <= ign || vFd.y > ign ) discard;' : 'if ( vFd.x > ign ) discard;');
     const vHead = 'attribute vec3 aW; varying vec2 vFd; uniform vec4 uLod;' + WIND;
-    const LEAFLIT = /* glsl */ `{ vec3 V = geometryViewDir; float bk = clamp( dot( -V, directLight.direction ), 0.0, 1.0 ); float tr = 0.20 * clamp( 0.45 - dot( normal, directLight.direction ), 0.0, 1.0 ) + 0.75 * bk * bk * bk; vec3 tc = pow( diffuseColor.rgb, vec3( 0.82 ) ) * vec3( 1.12, 1.10, 0.72 ); reflectedLight.directDiffuse += directLight.color * RECIPROCAL_PI * tc * tr; }`;
+    const LEAFLIT = /* glsl */ `{ vec3 V = geometryViewDir; float bk = clamp( dot( -V, directLight.direction ), 0.0, 1.0 ); float tr = 0.20 * clamp( 0.45 - dot( normal, directLight.direction ), 0.0, 1.0 ) + 0.75 * bk * bk * bk; vec3 tc = pow( max(diffuseColor.rgb, 0.0), vec3( 0.82 ) ) * vec3( 1.12, 1.10, 0.72 ); reflectedLight.directDiffuse += directLight.color * RECIPROCAL_PI * tc * tr; }`;
     const mkLeaf = (lod) =>
       patch(
         new THREE.MeshStandardMaterial({
@@ -610,7 +611,7 @@ export class Vegetation {
         vHead: /* glsl */ `${heightGLSL} uniform sampler2D uCtl, uHN; uniform vec3 uC1, uC2; uniform vec4 uP; uniform float uD; attribute vec4 aB, aO; varying vec3 vGc; varying float vGt; vec3 gPos; ${WIND}`,
         vNormal: /* glsl */ `{ const int K = ${d.K}; float sp = ${(d.size / d.K).toFixed(6)}; vec2 cell = vec2( float( gl_InstanceID % K ), float( gl_InstanceID / K ) ); vec2 org = modelMatrix[ 3 ].xz; vec2 ac = floor( org / sp + 0.5 ) + cell; vec2 r1 = h22( ac + 0.37 ), r2 = h22( ac * 1.37 + 19.1 ); vec2 w = org + ( cell + r1 ) * sp + aO.xy * sp * 0.62;
           float cd = distance( cameraPosition.xz, w ); vec2 uvn = ( w + ${HALF}.0 ) / ${HALF * 2}.0 + ${(0.5 / TN).toFixed(8)}; vec4 ctl = textureLod( uCtl, uvn, 0.0 ); vec4 ma = textureLod( uNoiseTex, w * 0.0047, 0.0 ), mb = textureLod( uNoiseTex, w * 0.031 + 0.37, 0.0 ), mc = textureLod( uNoiseTex, w * 0.17, 0.0 ); vec2 nx = textureLod( uHN, uvn, 0.0 ).xy; vec3 Nw = vec3( nx.x, sqrt( max( 0.0, 1.0 - dot( nx, nx ) ) ), nx.y ); float y = terrainH( w );
-          float m = 1.0 - smoothstep( 0.40, 0.66, ctl.r + ( mc.g - 0.5 ) * 0.42 ); m *= smoothstep( uP.w * 0.75, uP.w * 1.25 + 0.2, y + ( mb.r - 0.5 ) * 1.6 ); m *= 1.0 - smoothstep( 0.17, 0.30, 1.0 - Nw.y ); m *= 1.0 - 0.72 * smoothstep( 0.45, 0.95, ctl.g ); m *= mix( smoothstep( 0.52, 0.72, mb.b * 0.5 + mc.b * 0.5 + uD * 0.25 ), 1.0, smoothstep( 0.4, 0.8, uD ) ); float far = 1.0 - smoothstep( uP.z * 0.72, uP.z * 0.98, cd );
+          float m = 1.0 - smoothstep( 0.40, 0.66, ctl.r + ( mc.g - 0.5 ) * 0.42 ); if (uP.w > 0.0) m *= smoothstep( uP.w * 0.75, uP.w * 1.25 + 0.2, y + ( mb.r - 0.5 ) * 1.6 ); m *= 1.0 - smoothstep( 0.17, 0.30, 1.0 - Nw.y ); m *= 1.0 - 0.72 * smoothstep( 0.45, 0.95, ctl.g ); m *= mix( smoothstep( 0.52, 0.72, mb.b * 0.5 + mc.b * 0.5 + uD * 0.25 ), 1.0, smoothstep( 0.4, 0.8, uD ) ); float far = 1.0 - smoothstep( uP.z * 0.72, uP.z * 0.98, cd );
           float h = uP.x * aB.w * ( 0.55 + 0.75 * r2.x * r2.x ) * ( 0.55 + 0.95 * smoothstep( 0.30, 0.72, mb.g * 0.6 + mc.r * 0.4 ) ) * m * far; if ( m < 0.12 || h < 0.03 ) h = 0.0; float t = aB.y, a = aB.x + r1.x * 6.2831853; vec2 dir = vec2( cos( a ), sin( a ) ); vec2 vd = normalize( cameraPosition.xz - w + 1e-3 ); vec2 side = normalize( mix( vec2( -dir.y, dir.x ), vec2( -vd.y, vd.x ), 0.45 ) );
           vec2 wv = windAt( w ); float fl = sin( uTime * ( 3.2 + r2.y * 2.0 ) + dot( w, vec2( 1.3, 0.9 ) ) ); vec2 bend = dir * ( 0.28 + 0.42 * r2.y ) + wv * ( 0.42 + 0.16 * fl ); float tb = t * t; float wd = aO.w * ( 1.0 + cd * 0.030 ) * ( 0.8 + 0.5 * r1.y ) * ( h > 0.0 ? 1.0 : 0.0 ); float bl = length( bend ); gPos = vec3( w.x - org.x, y - modelMatrix[ 3 ].y - 0.03, w.y - org.y ); gPos.xz += bend * tb * h + side * aB.z * wd; gPos.y += t * h * ( 1.0 - 0.22 * min( bl, 1.2 ) * t );
           objectNormal = normalize( Nw + vec3( dir.x, 0.0, dir.y ) * 0.32 + vec3( side.x, 0.0, side.y ) * aB.z * 0.28 ); vec3 dry = vec3( 0.34, 0.27, 0.115 ); float dk = smoothstep( 1.0 - uP.y, 1.0 - uP.y * 0.35 + 0.05, r2.x * 0.42 + ma.r * 0.36 + mb.b * 0.30 ); vec3 c = mix( uC1, uC2, t * ( 0.55 + 0.6 * r2.y ) ) * mix( vec3( 1.06, 0.98, 0.80 ), vec3( 0.90, 1.05, 1.0 ), ma.b ) * ( 0.80 + 0.45 * ma.g ); c = mix( c, dry * ( 0.55 + 0.6 * t ), dk ); vGc = c * mix( 0.42 + 0.3 * smoothstep( 6.0, 40.0, cd ), 1.0, t ) * mix( 1.0, 0.62, uWet * 0.6 ); vGt = t; }`,
@@ -618,7 +619,7 @@ export class Vegetation {
         fHead: 'varying vec3 vGc; varying float vGt;',
         fColor: 'diffuseColor.rgb = vGc;',
         fNormal: 'normal = normalize( vNormal );',
-        fLight: `{ float bk = clamp( dot( -geometryViewDir, directLight.direction ), 0.0, 1.0 ); reflectedLight.directDiffuse += directLight.color * RECIPROCAL_PI * pow( diffuseColor.rgb, vec3( 0.85 ) ) * vec3( 1.1, 1.1, 0.6 ) * ( 0.12 + 0.9 * bk * bk * bk ) * vGt; reflectedLight.directSpecular *= 0.35; }`,
+        fLight: `{ float bk = clamp( dot( -geometryViewDir, directLight.direction ), 0.0, 1.0 ); reflectedLight.directDiffuse += directLight.color * RECIPROCAL_PI * pow( max(diffuseColor.rgb, 0.0), vec3( 0.85 ) ) * vec3( 1.1, 1.1, 0.6 ) * ( 0.12 + 0.9 * bk * bk * bk ) * vGt; reflectedLight.directSpecular *= 0.35; }`,
       });
     this.gpool = defs.map((d) => {
       const g = blades(d.n, d.rows, d.w);
@@ -813,4 +814,4 @@ export class Vegetation {
   }
 }
 const f01 = (v) => clamp(v * 0.5 + 0.5, 0, 1);
-const LEAFLIT_FAR = /* glsl */ `{ float bk = clamp( dot( -geometryViewDir, directLight.direction ), 0.0, 1.0 ); reflectedLight.directDiffuse += directLight.color * RECIPROCAL_PI * pow( diffuseColor.rgb, vec3( 0.85 ) ) * vec3( 1.1, 1.08, 0.75 ) * ( 0.10 + 0.6 * bk * bk * bk ); reflectedLight.directSpecular *= 0.4; }`;
+const LEAFLIT_FAR = /* glsl */ `{ float bk = clamp( dot( -geometryViewDir, directLight.direction ), 0.0, 1.0 ); reflectedLight.directDiffuse += directLight.color * RECIPROCAL_PI * pow( max(diffuseColor.rgb, 0.0), vec3( 0.85 ) ) * vec3( 1.1, 1.08, 0.75 ) * ( 0.10 + 0.6 * bk * bk * bk ); reflectedLight.directSpecular *= 0.4; }`;

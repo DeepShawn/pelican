@@ -76,6 +76,7 @@ export class Brain {
     this.itemT = r.range(1, 3);
     this.wob = r.range(0, 9);
     this.relax = o.relax || 0;
+    this.assist = !!o.assist;
     this.skill = lerp(0.965, 1.035, r.next());
     this.hopT = 0;
     this.inp = { throttle: 0, brake: 0, steer: 0, sprint: false, jump: false, hold: false };
@@ -202,7 +203,7 @@ export class Brain {
     s.skill = L.power * this.skill * (1 + L.band * clamp(-lead / 60, -1, 1)) * (this.relax ? 0.8 : 1);
     if (s.v < 0.8) this.stuck += dt;
     else this.stuck = Math.max(0, this.stuck - dt * 2);
-    if (this.stuck > 3.2 || s.offT > 6 || s.wrong > 3) {
+    if (!(this.assist && s.returning) && (this.stuck > 3.2 || s.offT > 6 || s.wrong > 3)) {
       this.stuck = 0;
       s.offT = 0;
       s.wrong = 0;

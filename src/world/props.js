@@ -692,7 +692,7 @@ export class Props {
           row = r.chance(0.3) ? 1 : 0,
           lat = sd * (hw + 8 + r.range(0, 4) + row * 15);
         t.pos(s, lat, o);
-        if (o.bridge) continue;
+        if (o.bridge || o.junction) continue;
         const yaw = Math.atan2(-(o.x - o.px), -(o.z - o.pz)) + r.gauss() * 0.1;
         if (place(o.px, o.pz, yaw, r.int(0, 2))) i++;
       }
@@ -789,6 +789,7 @@ export class Props {
         const h = T.heightAt(o.px, o.pz);
         const bad =
           o.bridge ||
+          o.junction ||
           h < 0.6 ||
           T.roadDist(o.px, o.pz) < hw + 3.2 ||
           this.houses.some((q) => Math.hypot(q.x - o.px, q.z - o.pz) < q.R + 0.8) ||
@@ -812,7 +813,7 @@ export class Props {
       const sd = Math.round(s / 32) % 2 ? 1 : -1;
       t.pos(s, sd * (hw + (o.bridge ? 0.62 : 1.5)), o);
       const y = o.bridge ? o.py : T.heightAt(o.px, o.pz);
-      if (o.over || o.tunnel) continue;
+      if (o.over || o.tunnel || o.junction) continue;
       let bad = false;
       if (T.roadDist(o.px, o.pz) < hw + 0.8 && !o.bridge) bad = true;
       if (bad) continue;
@@ -835,7 +836,7 @@ export class Props {
     this.barriers = [];
     const put = (s, lat) => {
       t.pos(t.wrapS(s), lat, o);
-      if (o.bridge || Math.abs(o.over)) return;
+      if (o.bridge || o.junction || o.over) return;
       const y = Math.max(T.heightAt(o.px, o.pz), -5);
       if (y < 0.4 || T.roadDist(o.px, o.pz) < hw + 1.1) return;
       this.crowd.push({
@@ -862,7 +863,7 @@ export class Props {
       for (let d = -64; d < 36; d += 2.3) {
         const q2 = t.wrapS(F + d);
         t.pos(q2, s * (hw + 1.45), o);
-        if (o.bridge) continue;
+        if (o.bridge || o.junction) continue;
         const y = T.heightAt(o.px, o.pz);
         if (T.roadDist(o.px, o.pz) < hw + 0.8 || y < 0) continue;
         this.barriers.push({ x: o.px, y: Math.max(y, o.py - 0.25), z: o.pz, yaw: Math.atan2(-o.tx, -o.tz) });
@@ -1652,7 +1653,9 @@ export class Props {
           yb = T.heightAt(o2.px, o2.pz);
         if (
           o.bridge ||
+          o.junction ||
           o2.bridge ||
+          o2.junction ||
           ya < 0.8 ||
           Math.abs(ya - yb) > 1.4 ||
           T.roadDist(o.px, o.pz) < hw + 2.4 ||

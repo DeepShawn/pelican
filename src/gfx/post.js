@@ -2,10 +2,18 @@
 import * as THREE from 'three';
 import { fsMaterial, fsRender } from './fsq.js';
 
+// 半浮点颜色出现非有限值时，只替换这一采样，避免锐化、泛光和速度模糊把它传到相邻像素。
+const HDR_GLSL = /* glsl */ `
+bool validHDR( vec3 c ) { return !any(isnan(c)) && !any(isinf(c)); }
+vec3 safeHDR( vec3 c, vec3 backup ) {
+  return validHDR(c) ? clamp(c, 0.0, 60.0) : backup;
+}
+`;
+
 const DEPTH_GLSL = /* glsl */ `
-uniform sampler2D tDepth; uniform vec4 uProj; // P00, P11, near, far
-float linZ( float d ) { return uProj.z * uProj.w / ( uProj.w - d * ( uProj.w - uProj.z ) ); }
-float zAt( vec2 uv ) { return linZ( texture2D( tDepth, uv ).r ); }
+uniform highp sampler2D tDepth; uniform vec4 uProj; // P00, P11, near, far
+float linZ( float d ) { return uProj.z * uProj.w / ( uProj.w * (1.0 - d) + uProj.z * d ); }
+float zAt( vec2 uv ) { return linZ( textureLod( tDepth, uv, 0.0 ).r ); }
 vec3 vpos( vec2 uv ) { float z = zAt( uv ); return vec3( ( uv * 2.0 - 1.0 ) * z / uProj.xy, -z ); }
 `;
 
@@ -19,12 +27,13 @@ void main() {
   float d0 = texture2D( tDepth, vUv ).r;
   if ( d0 >= 0.99999 ) { gl_FragColor = vec4( 1.0 ); return; }
   vec3 P = vpos( vUv );
-  float fadeOut = smoothstep( 130.0, 60.0, -P.z );
+  float fadeOut = 1.0 - smoothstep( 60.0, 130.0, -P.z );
   if ( fadeOut <= 0.0 ) { gl_FragColor = vec4( 1.0, 0.0, 0.0, 1.0 ); return; }
   vec3 r = vpos( vUv + vec2( uTexel.x, 0.0 ) ) - P, l = P - vpos( vUv - vec2( uTexel.x, 0.0 ) );
   vec3 u = vpos( vUv + vec2( 0.0, uTexel.y ) ) - P, d = P - vpos( vUv - vec2( 0.0, uTexel.y ) );
   vec3 dx = abs( r.z ) < abs( l.z ) ? r : l, dy = abs( u.z ) < abs( d.z ) ? u : d;
-  vec3 N = normalize( cross( dx, dy ) );
+  vec3 area = cross( dx, dy );
+  vec3 N = area * inversesqrt(max(dot(area,area), 1e-18));
   vec3 V = normalize( -P );
   float rad = uRadius * ( 1.0 + 0.035 * -P.z );
   float px = rad * uProj.y * 0.5 / uTexel.y / -P.z;
@@ -78,7 +87,8 @@ void main() {
 
 const DOWN_FS = /* glsl */ `
 varying vec2 vUv; uniform sampler2D tSrc; uniform vec2 uTexel; uniform float uFirst;
-vec3 smp( vec2 o ) { return min( texture2D( tSrc, vUv + o * uTexel ).rgb, vec3( 60.0 ) ); }
+${HDR_GLSL}
+vec3 smp( vec2 o ) { return safeHDR( texture2D( tSrc, vUv + o * uTexel ).rgb, vec3( 0.0 ) ); }
 float kw( vec3 c ) { return 1.0 / ( 1.0 + max( c.r, max( c.g, c.b ) ) ); }
 void main() {
   vec3 a = smp( vec2( -2, 2 ) ), b = smp( vec2( 0, 2 ) ), c = smp( vec2( 2, 2 ) ), d = smp( vec2( -2, 0 ) ), e = smp( vec2( 0 ) ), f = smp( vec2( 2, 0 ) ), g = smp( vec2( -2, -2 ) ), h = smp( vec2( 0, -2 ) ), i = smp( vec2( 2, -2 ) );
@@ -152,7 +162,8 @@ void main() {
 
 const COMP_FS = /* glsl */ `
 varying vec2 vUv;
-uniform sampler2D tSrc, tAO, tBloom, tRays, tDrops, tAdapt;
+uniform highp sampler2D tSrc, tAO, tBloom, tRays, tDrops, tAdapt;
+${HDR_GLSL}
 uniform vec2 uTexel, uOutTexel; uniform float uExp, uAO, uBloom, uRays, uVig, uGrain, uT, uSpeed, uSharp, uSat, uCon, uFade, uWarm, uWetLens, uFlash;
 uniform vec2 uFoe; uniform vec3 uGain, uLift; uniform vec3 uFadeCol;
 ${DEPTH_GLSL}
@@ -165,9 +176,12 @@ vec3 agx( vec3 v ) {
   return 15.5 * x4 * x2 - 40.14 * x4 * v + 31.96 * x4 - 6.868 * x2 * v + 0.4298 * x2 + 0.1191 * v - 0.00232;
 }
 vec3 fetch( vec2 uv ) {
-  vec3 c = texture2D( tSrc, uv ).rgb;
+  vec3 c = textureLod( tSrc, uv, 0.0 ).rgb;
+  if (!validHDR(c)) c = safeHDR(textureLod(tSrc, uv + 2.0 * uTexel, 0.0).rgb, vec3(0.12));
+  c = clamp(c,0.0,60.0);
   #ifdef USE_AO
     float ao = texture2D( tAO, uv ).r;
+    if (isnan(ao) || isinf(ao)) ao = 1.0;
     float l = dot( c, vec3( 0.3, 0.59, 0.11 ) ) * uExp;
     c *= mix( 1.0, ao, uAO * ( 1.0 - 0.45 * smoothstep( 0.5, 2.0, l ) ) );
   #endif
@@ -180,29 +194,48 @@ void main() {
   vec3 c = fetch( uv );
   #ifdef USE_SHARP
     if ( uSharp > 0.0 ) {
-      vec3 n = texture2D( tSrc, uv + vec2( 0.0, uTexel.y ) ).rgb, s = texture2D( tSrc, uv - vec2( 0.0, uTexel.y ) ).rgb, e = texture2D( tSrc, uv + vec2( uTexel.x, 0.0 ) ).rgb, w = texture2D( tSrc, uv - vec2( uTexel.x, 0.0 ) ).rgb;
+      vec3 n = safeHDR(texture2D(tSrc, uv + vec2(0.,uTexel.y)).rgb, c);
+      vec3 s = safeHDR(texture2D(tSrc, uv - vec2(0.,uTexel.y)).rgb, c);
+      vec3 e = safeHDR(texture2D(tSrc, uv + vec2(uTexel.x,0.)).rgb, c);
+      vec3 w = safeHDR(texture2D(tSrc, uv - vec2(uTexel.x,0.)).rgb, c);
       vec3 mn = min( c, min( min( n, s ), min( e, w ) ) ), mx = max( c, max( max( n, s ), max( e, w ) ) );
       c = clamp( c + ( c * 4.0 - n - s - e - w ) * uSharp, mn, mx );
     }
   #endif
   if ( uSpeed > 0.001 ) { // 速度模糊：从视线消失点向外，保留近处主体
-    vec2 dir = uv - uFoe; float r = length( dir * vec2( 1.6, 1.0 ) );
-    float z = zAt( uv ); float k = uSpeed * smoothstep( 0.16, 0.75, r ) * smoothstep( 5.2, 8.0, z + r * 5.0 );
-    if ( k > 0.002 ) {
-      float j = h12( gl_FragCoord.xy + fract( uT ) * 61.0 ); vec3 s = c; float w = 1.0;
-      for ( int i = 1; i <= 6; i ++ ) { vec2 u = uv - dir * k * ( float( i ) - 1.0 + j ) / 6.0; float zz = zAt( u ); float ww = zz > 5.5 ? 1.0 : 0.0; s += texture2D( tSrc, u ).rgb * ww; w += ww; }
+    vec2 dir = uv - uFoe;
+    vec2 pixels = dir / uOutTexel;
+    float r = length(pixels) * uOutTexel.y;
+    float z = zAt(uv);
+    float k = uSpeed * smoothstep(0.16,0.85,r) * smoothstep(5.2,8.0,z + r * 5.0);
+    // 以输出像素限制拖影长度，不跨越前景轮廓或把树叶的零星像素拉成放射线。
+    float span = min(0.065 * length(pixels), 24.0) * k;
+    if (span > 0.15) {
+      vec2 stepUV = dir * (span / (6.0 * max(1.0,length(pixels))));
+      float j = h12( gl_FragCoord.xy + fract( uT ) * 61.0 );
+      vec3 s = c;
+      float w = 1.0;
+      for (int i = 0; i < 6; i++) {
+        vec2 u = uv - stepUV * (float(i) + j);
+        float zz = zAt(u);
+        if (zz < 5.5 || abs(zz-z) > 0.35*z + 1.0) continue;
+        vec3 tap = textureLod(tSrc, u, 0.0).rgb;
+        if (!validHDR(tap)) continue;
+        s += clamp(tap,0.0,60.0);
+        w += 1.0;
+      }
       c = s / w;
     }
   }
-  c = mix( c, texture2D( tBloom, uv ).rgb, uBloom );
-  c += texture2D( tRays, uv ).rgb * uRays;
+  c = mix( c, safeHDR(texture2D(tBloom, uv).rgb,c), uBloom );
+  c += safeHDR(texture2D(tRays, uv).rgb,vec3(0.0)) * uRays;
   vec2 q = vUv - 0.5; float vg = 1.0 - uVig * smoothstep( 0.15, 0.95, dot( q, q ) * 2.0 );
   c *= uExp * exp2( texture2D( tAdapt, vec2( 0.5 ) ).r ) * vg;
   c *= vec3( 1.0 + 0.09 * uWarm, 1.0, 1.0 - 0.10 * uWarm );
   vec3 o = agx( c );
   float l = dot( o, vec3( 0.2126, 0.7152, 0.0722 ) );
   o = max( l + ( o - l ) * uSat, 0.0 );
-  o = pow( o * uGain + uLift, vec3( uCon ) );
+  o = pow( max(o * uGain + uLift, 0.0), vec3( uCon ) );
   o = A2 * o;
   o += ( h12( gl_FragCoord.xy + fract( uT * 7.13 ) * 113.0 ) - 0.5 ) * uGrain;
   o = mix( o, vec3( 1.0 ), uFlash );
@@ -473,6 +506,7 @@ export class Post {
     c.tDepth.value = depth;
     proj(c);
     c.uTexel.value.set(1 / this.w, 1 / this.h);
+    c.uOutTexel.value.set(1 / this.outW, 1 / this.outH);
     c.uT.value = (c.uT.value + dt) % 100;
     if (this.ldr) {
       fsRender(r, m.comp, this.ldr);
