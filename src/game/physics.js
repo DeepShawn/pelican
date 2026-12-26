@@ -60,6 +60,7 @@ export class Sim {
       bump: 0,
       draft: 0,
       onRoad: true,
+      afloat: false,
       surf: 'asphalt',
       s: 0,
       lat: 0,
@@ -113,14 +114,20 @@ export class Sim {
     this.u = v;
     this.w = 0;
     this.v = v;
-    this.lean = this.leanV = this.st = 0;
+    this.lean = this.leanV = this.st = this.yr = this.steerVis = 0;
+    this.slip = this.wrong = this.cut = this.open = this.rampT = this.flapT = this.hopT = 0;
     this.air = false;
     this.airT = 0;
     this.crash = 0;
+    this.crashKind = '';
     this.spin = 0;
     this.gi.fi = o.fi;
+    this.gi.water = false;
     this.world.ground(this.x, this.z, this.y + 0.3, this.gi);
     this.y = this.gi.gy;
+    this.onRoad = this.gi.on;
+    this.afloat = this.gi.water;
+    this.surf = this.gi.surfKey;
     this.s = this.gi.s;
     this.lat = lat;
     this.lastS = this.s;
@@ -129,8 +136,12 @@ export class Sim {
     this.offT = 0;
   }
   respawn() {
-    const p = this.prog;
-    const s = this.safeS;
+    const s = this.safeS,
+      t = this.world.track;
+    // 回到安全点时一并回退偏离路面后积累的进度，避免提前冲线。
+    let offset = this.lastS - s;
+    if (t.closed) offset -= Math.round(offset / t.len) * t.len;
+    const p = this.prog - offset;
     this.place(s, 0, 4);
     this.prog = p;
     this.ox = this.x;
@@ -141,8 +152,8 @@ export class Sim {
     this.emit('respawn');
   }
   doCrash(kind, dir = 1) {
-    if (this.crash > 0 || this.ghostT > 0) return;
-    if (this.shield > 0) {
+    if (this.crash > 0 || (this.ghostT > 0 && kind !== 'water')) return;
+    if (this.shield > 0 && kind !== 'water') {
       this.shield = 0;
       this.emit('shieldBreak');
       this.vx *= 0.8;
@@ -180,7 +191,7 @@ export class Sim {
       w = this.vx * rx + this.vz * rz;
     const v = Math.hypot(u, w);
     const S = gi.surface || W.surf.asphalt;
-    const wet = W.wet;
+    const wet = gi.tunnel ? 0 : W.wet;
     // ---------- 纵向 ----------
     const grade = gi.gx !== undefined && !this.air ? gi.gx * fx + gi.gz * fz : 0;
     let thr = clamp(inp.throttle || 0, 0, 1);
@@ -208,6 +219,7 @@ export class Sim {
     if (this.boost > 0) F += 330 * sat(this.boost * 3);
     const cda = lerp(T.cda, T.tuckCda, this.tuck) * B.cda * (1 - 0.4 * this.draft) + this.open * 0.16;
     F -= 0.6 * cda * u * Math.abs(u);
+    if (this.afloat) F -= 3.2 * u * Math.abs(u);
     const roll = this.air ? 0 : S.off ? lerp(S.roll, 0.012, 0.0) * B.off : S.roll * B.roll;
     F -= MASS * G9 * roll * Math.sign(u) * sat(Math.abs(u) * 2);
     if (!this.air) F -= (MASS * G9 * grade) / Math.sqrt(1 + grade * grade);
@@ -340,40 +352,20 @@ export class Sim {
           const k2 = 1 - clamp((-im - 4) * 0.02, 0, 0.2);
           this.vx *= k2;
           this.vz *= k2;
-          if (-im > 11.5) this.doCrash('land', 1);
+          if (-im > 11.5 && !gi.water) this.doCrash('land', 1);
           if (this.airT > 0.7 && this.crash <= 0) this.stamina = Math.min(100, this.stamina + this.airT * 6);
         }
       }
     }
     if (!this.air) this.open = damp(this.open, 0, 7, dt);
     // ---------- 护栏 / 障碍 / 水 ----------
-    this.s = gi.s;
-    this.lat = gi.lat;
-    this.onRoad = gi.on;
-    this.surf = gi.surfKey;
-    if (gi.rail) {
-      const lim = gi.rail;
-      if (Math.abs(this.lat) > lim && Math.abs(this.lat) < lim + 0.95) {
-        const sd = Math.sign(this.lat),
-          rX = -gi.tz * sd,
-          rZ = gi.tx * sd,
-          nv = this.vx * rX + this.vz * rZ,
-          over = Math.abs(this.lat) - lim;
-        this.x -= rX * over;
-        this.z -= rZ * over;
-        if (nv > 0) {
-          if (nv > 5.6) this.doCrash('rail', sd);
-          this.vx -= rX * nv * 1.25;
-          this.vz -= rZ * nv * 1.25;
-          const sc = 1 - clamp(nv * 0.035, 0.004, 0.2);
-          this.vx *= sc;
-          this.vz *= sc;
-          this.emit('scrape', { sd, nv });
-          const ty = Math.atan2(-gi.tx, -gi.tz);
-          const da = wrapAngle(ty - this.yaw);
-          if (Math.abs(da) < 1.4) this.yaw += da * Math.min(1, 7 * dt);
-          this.lean *= 1 - 5 * dt;
-        }
+    if (gi.rail && Math.abs(gi.lat) > gi.rail) this._rail(px, pz);
+    if (gi.tunnel && this.air) {
+      // 留出车身、头部与扑翼的净空。
+      const ceiling = gi.gy + 2.8;
+      if (this.y > ceiling) {
+        this.y = ceiling;
+        this.vy = Math.min(0, this.vy);
       }
     }
     if (!this.air || this.y - gy < 1.2) {
@@ -396,17 +388,14 @@ export class Sim {
         }
       }
     }
-    if (W.hasWater && !gi.on && this.y < -0.32 && gi.gy < -0.3) {
-      this.y = -0.3;
-      this.doCrash('water', 1);
-    }
-    const LB = 1000;
-    if (Math.abs(this.x) > LB || Math.abs(this.z) > LB) {
-      this.x = clamp(this.x, -LB, LB);
-      this.z = clamp(this.z, -LB, LB);
-      this.vx *= 0.9;
-      this.vz *= 0.9;
-    }
+    this.s = gi.s;
+    this.lat = gi.lat;
+    this.onRoad = gi.on;
+    this.surf = gi.surfKey;
+    const floating = gi.water && !this.air;
+    if (floating && !this.afloat && this.free) this.emit('splash');
+    this.afloat = floating;
+    if (floating && !this.free) this.doCrash('water');
     // ---------- 姿态、踏频、颠簸 ----------
     const g2 = gi.gx * nfx + gi.gz * nfz;
     this.pitch = this.air
@@ -442,6 +431,41 @@ export class Sim {
     } else if (!gi.on) this.offT += dt;
     const dir = nfx * gi.tx + nfz * gi.tz;
     this.wrong = dir < -0.35 && this.v > 2.5 && near ? this.wrong + dt : 0;
+  }
+  _rail(px, pz) {
+    const g = this.gi,
+      sd = Math.sign(g.lat);
+    // 用上一步所在的一侧来解穿透。路外靠近护栏时，不能被吸回道路内侧。
+    const rx = -g.tz * sd,
+      rz = g.tx * sd;
+    const prev = (px - g.x) * rx + (pz - g.z) * rz;
+    const side = prev > g.rail + 0.24 ? -1 : 1;
+    const depth = side > 0 ? Math.abs(g.lat) - g.rail : g.rail + 0.48 - Math.abs(g.lat);
+    if (depth <= 0) return;
+    const nx = rx * side,
+      nz = rz * side;
+    this.x -= nx * (depth + 0.025);
+    this.z -= nz * (depth + 0.025);
+    const nv = this.vx * nx + this.vz * nz;
+    if (nv > 0) {
+      if (nv > 5.6) this.doCrash('rail', sd);
+      const loss = 1 - Math.min(nv * 0.035, 0.2);
+      this.vx = (this.vx - nx * nv * 1.12) * loss;
+      this.vz = (this.vz - nz * nv * 1.12) * loss;
+      this.emit('scrape', { sd, nv });
+      // 正撞时车速会降到零，原有的依靠车速转向会把车头锁死。沿原行进方向回正并稍微离栏。
+      const fx = -Math.sin(this.yaw),
+        fz = -Math.cos(this.yaw);
+      if (fx * nx + fz * nz > 0) {
+        const dir = fx * g.tx + fz * g.tz < -0.08 ? -1 : 1;
+        this.yaw = Math.atan2(-dir * g.tx + nx * 0.12, -dir * g.tz + nz * 0.12);
+        this.st = this.leanV = this.yr = 0;
+        this.lean *= 0.35;
+      }
+      this.v = Math.hypot(this.vx, this.vz);
+    }
+    this.world.ground(this.x, this.z, this.y + 0.35, g);
+    if (!this.air) this.y = g.gy;
   }
   _bounce(px, pz) {
     const v = this.v;

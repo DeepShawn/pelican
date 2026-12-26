@@ -9,6 +9,42 @@ const N = 1024,
   CELL = (HALF * 2) / N; // 近景：2 m
 const FN = 384,
   FCELL = (FAR_HALF * 2) / FN; // 远景：约 43 m
+const BLEND_START = HALF - 130,
+  BLEND_END = HALF - 10;
+
+// 骑手、地表、植被和水底共用同一段过渡。远景网格在末端镜像延伸，边缘高度连续。
+function farIndex(x) {
+  const end = FN - 1;
+  const f = Math.abs((x / FCELL + FN / 2) % (2 * end));
+  return end - Math.abs(f - end);
+}
+function sample(H, n, x, z) {
+  const i = Math.min(x | 0, n - 2),
+    j = Math.min(z | 0, n - 2),
+    k = j * n + i;
+  return lerp(lerp(H[k], H[k + 1], x - i), lerp(H[k + n], H[k + n + 1], x - i), z - j);
+}
+export const farGridGLSL = /* glsl */ `
+  vec2 farGrid(vec2 w) {
+    vec2 g = w / ${FCELL.toFixed(8)} + ${FN / 2}.0;
+    return ${FN - 1}.0 - abs(mod(g, ${2 * (FN - 1)}.0) - ${FN - 1}.0);
+  }`;
+export const heightGLSL = /* glsl */ `
+  uniform highp sampler2D uH, uHF;
+  ${farGridGLSL}
+  float gridH(highp sampler2D tex, vec2 g, int last) {
+    ivec2 p = min(ivec2(g), ivec2(last - 1));
+    vec2 f = g - vec2(p);
+    return mix(mix(texelFetch(tex,p,0).r, texelFetch(tex,p+ivec2(1,0),0).r, f.x),
+               mix(texelFetch(tex,p+ivec2(0,1),0).r, texelFetch(tex,p+ivec2(1,1),0).r, f.x), f.y);
+  }
+  float terrainH(vec2 w) {
+    float b = smoothstep(${BLEND_START}.0, ${BLEND_END}.0, max(abs(w.x),abs(w.y)));
+    float nearH = 0.0;
+    if (b < 1.0) nearH = gridH(uH, (w + ${HALF}.0) / ${CELL}.0, ${N - 1});
+    if (b <= 0.0) return nearH;
+    return mix(nearH, gridH(uHF, farGrid(w), ${FN - 1}), b);
+  }`;
 
 /** 编辑器预览用的低分辨率高度场 */
 export function previewHeights(fn, size, half) {
@@ -106,6 +142,13 @@ export class Terrain {
             if (d < inner + 3) {
               const y = lerp(tr.y[i], tr.y[j], t);
               if (H[k] > y - 1.6) UB[k] = Math.min(UB[k], y - 1.6 + Math.max(0, d - inner) * 0.5);
+              if (tr.tunnel?.[i]) {
+                // A 通道存水面与隧道相交处的边界，避免海面穿过进出口。
+                const { radius: r, wall, arch } = tr.tube;
+                const roof = y + wall + arch * Math.sqrt(sat(1 - (d / r) ** 2));
+                const outside = Math.max(d - r, y - 0.75, -roof - 0.5);
+                this.ctl[k * 4 + 3] = Math.min(this.ctl[k * 4 + 3], Math.round(255 * sat(0.5 + outside / 4)));
+              }
             }
             continue;
           }
@@ -151,16 +194,11 @@ export class Terrain {
   }
 
   heightAt(x, z) {
-    const gx = (x + HALF) / CELL,
-      gz = (z + HALF) / CELL;
-    if (gx < 0 || gz < 0 || gx >= N - 1 || gz >= N - 1) return this.fn(x, z);
-    const i = gx | 0,
-      j = gz | 0,
-      a = gx - i,
-      b = gz - j,
-      H = this.H,
-      k = j * N + i;
-    return (H[k] * (1 - a) + H[k + 1] * a) * (1 - b) + (H[k + N] * (1 - a) + H[k + N + 1] * a) * b;
+    const d = Math.max(Math.abs(x), Math.abs(z));
+    const near = d < BLEND_END ? sample(this.H, N, (x + HALF) / CELL, (z + HALF) / CELL) : 0;
+    if (d <= BLEND_START) return near;
+    const far = sample(this.F, FN, farIndex(x), farIndex(z));
+    return lerp(near, far, smooth(BLEND_START, BLEND_END, d));
   }
   normalAt(x, z, out = { x: 0, y: 1, z: 0 }) {
     const e = 1.5,
@@ -350,11 +388,7 @@ export class Terrain {
       uForest: { value: v3(b.farForest || [0.035, 0.062, 0.022]) },
       uForestK: { value: b.farForestK ?? 1 },
     });
-    const vHead = /* glsl */ `
-      uniform highp sampler2D uH; uniform highp sampler2D uHF;
-      float tH( vec2 w ) { vec2 g = ( w + ${HALF}.0 ) / ${CELL}.0; vec2 i = floor( g ), f = g - i; ivec2 p = clamp( ivec2( i ), ivec2( 0 ), ivec2( ${N - 2} ) ); return mix( mix( texelFetch( uH, p, 0 ).r, texelFetch( uH, p + ivec2( 1, 0 ), 0 ).r, f.x ), mix( texelFetch( uH, p + ivec2( 0, 1 ), 0 ).r, texelFetch( uH, p + ivec2( 1, 1 ), 0 ).r, f.x ), f.y ); }
-      float tF( vec2 w ) { vec2 g = ( w + ${FAR_HALF}.0 ) / ${FCELL.toFixed(6)}; vec2 i = floor( g ), f = g - i; ivec2 p = clamp( ivec2( i ), ivec2( 0 ), ivec2( ${FN - 2} ) ); return mix( mix( texelFetch( uHF, p, 0 ).r, texelFetch( uHF, p + ivec2( 1, 0 ), 0 ).r, f.x ), mix( texelFetch( uHF, p + ivec2( 0, 1 ), 0 ).r, texelFetch( uHF, p + ivec2( 1, 1 ), 0 ).r, f.x ), f.y ); }
-      float terrainH( vec2 w ) { float m = max( abs( w.x ), abs( w.y ) ); float k = smoothstep( ${HALF - 130}.0, ${HALF - 10}.0, m ); if ( k <= 0.0 ) return tH( w ); if ( k >= 1.0 ) return tF( w ); return mix( tH( w ), tF( w ), k ); }`;
+    const vHead = heightGLSL;
     const vBegin = /* glsl */ `
       { vec2 gp = position.xz; float sp = modelMatrix[ 0 ][ 0 ]; vec2 org = modelMatrix[ 3 ].xz, w = org + gp * sp; float e = max( abs( w.x - cameraPosition.x ), abs( w.y - cameraPosition.z ) ) / ( sp * ${half}.0 ); float mo = clamp( ( e - 0.70 ) / 0.20, 0.0, 1.0 ); w -= mod( gp, 2.0 ) * sp * mo; float y = terrainH( w );
         float ed = max( abs( gp.x ), abs( gp.y ) ); if ( sp > ${(q.terrainStep * 1.5).toFixed(2)} && ed < ${(half * 0.5).toFixed(1)} ) y -= sp * 0.18; transformed = vec3( ( w.x - org.x ) / sp, y, ( w.y - org.y ) / sp ); }`;
@@ -365,6 +399,7 @@ export class Terrain {
       vNormal: 'objectNormal = vec3( 0.0, 1.0, 0.0 );',
       vBegin,
       fHead: /* glsl */ `
+        ${farGridGLSL}
         precision highp sampler2DArray; uniform sampler2DArray uAlb, uNrm; uniform sampler2D uHN, uHFN, uCtl; uniform vec3 uTG, uTD, uTR, uTS, uForest; uniform vec4 uPar; uniform float uForestK;
         vec3 gTN; float gTR, gTA;
         void lay( vec2 uv, vec2 dx, vec2 dy, float layer, vec3 tint, float w, inout vec3 c, inout vec3 n, inout float r, inout float a, inout float ws, float far ) {
@@ -373,7 +408,7 @@ export class Terrain {
           float k = w * ( 0.25 + 1.5 * s.a ); k *= k; c += s.rgb * s.rgb * tint * k; n += vec3( m.x * 2.0 - 1.0, 0.0, m.y * 2.0 - 1.0 ) * k; r += m.z * k; a += m.w * k; ws += k; }`,
       fColor: /* glsl */ `
         vec3 wp = cameraPosition + vFogRay; float dist = length( vFogRay );
-        float nearK = 1.0 - smoothstep( ${HALF - 130}.0, ${HALF - 10}.0, max( abs( wp.x ), abs( wp.z ) ) ); vec2 uvn = ( wp.xz + ${HALF}.0 ) / ${HALF * 2}.0 + ${0.5 / N}; vec2 uvf = ( wp.xz + ${FAR_HALF}.0 ) / ${FAR_HALF * 2}.0 + ${0.5 / FN};
+        float nearK = 1.0 - smoothstep( ${BLEND_START}.0, ${BLEND_END}.0, max( abs( wp.x ), abs( wp.z ) ) ); vec2 uvn = ( wp.xz + ${HALF}.0 ) / ${HALF * 2}.0 + ${0.5 / N}; vec2 uvf = (farGrid(wp.xz) + 0.5) / ${FN}.0;
         vec2 nx = vec2( 0.0 ); vec4 ctl = vec4( 0.0 ); if ( nearK < 1.0 ) nx = texture2D( uHFN, uvf ).xy; if ( nearK > 0.0 ) { nx = mix( nx, texture2D( uHN, uvn ).xy, nearK ); ctl = texture2D( uCtl, uvn ) * nearK; }
         if ( nearK < 1.0 ) { // 远山：用山脊噪声补出 43 m 网格丢掉的沟壑
           vec2 fq = wp.xz * 0.00115; const float e = 0.0011; vec2 g = vec2( 0.0 ); float am = 1.0; for ( int o = 0; o < 3; o ++ ) { float a0 = abs( texture2D( uNoiseTex, fq ).r - 0.5 ), ax = abs( texture2D( uNoiseTex, fq + vec2( e, 0.0 ) ).r - 0.5 ), ay = abs( texture2D( uNoiseTex, fq + vec2( 0.0, e ) ).r - 0.5 ); g += vec2( ax - a0, ay - a0 ) * am; fq = fq * 2.17 + 0.31; am *= 0.72; }

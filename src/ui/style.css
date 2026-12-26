@@ -707,6 +707,52 @@ textarea::placeholder {
 .card[aria-pressed='true'] .lv i.on {
   background: var(--ink);
 }
+.downhill .card canvas {
+  aspect-ratio: auto;
+}
+.altitude {
+  margin: 0 12px 12px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(16, 36, 44, 0.22);
+  font-weight: 600;
+  font-size: 14px;
+}
+.downhill .pf {
+  height: clamp(70px, 14vh, 122px);
+}
+.downhill .cards {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+@media (max-width: 600px), (max-height: 600px) {
+  .mapbox.crossing canvas {
+    display: none;
+  }
+  .downhill .cards {
+    padding-right: 3px;
+    gap: 10px;
+  }
+  .altitude {
+    font-size: 12px;
+    margin: 0 8px 8px;
+  }
+  .downhill .card small {
+    font-size: 12px;
+    padding: 4px 8px 8px;
+  }
+}
+@media (max-width: 440px) {
+  .setup .hd {
+    gap: 4px;
+    padding-inline: 6px;
+  }
+  .setup .hd h2 {
+    font-size: 22px;
+  }
+  .setup .hd .seg button {
+    font-size: 13px;
+    padding-inline: 5px;
+  }
+}
 .empty {
   grid-column: 1 / -1;
   padding: 42px 20px;
@@ -1374,7 +1420,7 @@ kbd {
   align-items: baseline;
 }
 .bio {
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 6px;
 }
 .bio button {
@@ -1425,6 +1471,30 @@ kbd {
 }
 .eside .stats dd {
   font-size: 20px;
+}
+@media (max-height: 720px) {
+  .escroll {
+    padding-top: 12px;
+  }
+  .eside h3 {
+    margin: 12px 0 6px;
+  }
+  .bio button {
+    flex-direction: row;
+    justify-content: center;
+    min-height: 36px;
+    padding: 4px 0;
+  }
+  .bio i {
+    width: 18px;
+    height: 20px;
+  }
+  .eside .stats {
+    margin: 10px 0 4px;
+  }
+  .epf {
+    height: 104px;
+  }
 }
 
 /* 拍照与明信片 */
@@ -2179,7 +2249,8 @@ kbd {
   }
   .hud[data-mode='race'] .elev,
   .hud[data-mode='online'] .elev,
-  .hud[data-mode='trial'] .elev {
+  .hud[data-mode='trial'] .elev,
+  .hud[data-mode='downhill'] .elev {
     top: calc(176px + var(--t));
     width: calc(100vw - 32px);
   }
@@ -2201,7 +2272,8 @@ kbd {
   }
   .is-touch .hud[data-mode='race'] .elev,
   .is-touch .hud[data-mode='online'] .elev,
-  .is-touch .hud[data-mode='trial'] .elev {
+  .is-touch .hud[data-mode='trial'] .elev,
+  .is-touch .hud[data-mode='downhill'] .elev {
     width: calc(100vw - 32px);
   }
   .is-touch .feed {

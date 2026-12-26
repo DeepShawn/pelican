@@ -122,8 +122,8 @@ export class Hud {
     E.ink.classList.toggle('on', s.ink > 0);
     if (this.t < 0.06) return;
     this.t = 0;
-    const gr = Math.round((s.gi.grade || 0) * 100 * (s.gi.tx * -Math.sin(s.yaw) + s.gi.tz * -Math.cos(s.yaw) >= 0 ? 1 : -1));
-    this._tx(E.gr, s.draft > 0.25 ? '跟风中' : gr ? `坡度 ${gr > 0 ? '+' : ''}${gr}%` : '平路');
+    const gr = Math.round(-100 * (s.gi.gx * Math.sin(s.yaw) + s.gi.gz * Math.cos(s.yaw)));
+    this._tx(E.gr, s.afloat ? '水上骑行' : s.draft > 0.25 ? '跟风中' : gr ? `坡度 ${gr > 0 ? '+' : ''}${gr}%` : '平路');
     E.gr.classList.toggle('dr', s.draft > 0.25);
     if (S.mode === 'free') {
       const q = S.score;
@@ -141,7 +141,7 @@ export class Hud {
       if (S.gap !== undefined && S.ghost) {
         this._tx(E.gap, `${S.gap >= 0 ? '+' : '−'}${Math.abs(S.gap).toFixed(1)} 秒`);
         E.gap.classList.toggle('up', S.gap < 0);
-      } else if (S.mode === 'trial') this._tx(E.gap, S.medals ? `金牌 ${fmtTime(S.medals[0], 1)}` : '');
+      } else if (S.timed) this._tx(E.gap, S.medals ? `金牌 ${fmtTime(S.medals[0], 1)}` : '');
       else this._tx(E.gap, '');
     }
     if (this.race) {
@@ -243,7 +243,11 @@ export class Hud {
     for (const e of S.R) if (!e.me && !e.sim.hidden) dot(e.sim.x, e.sim.z, '#6fc3cc', R * 0.9);
     const s = S.me.sim;
     g.save();
-    g.translate(f.X(s.x), f.Y(s.z));
+    // 离开路线范围时把车头留在小地图边缘，仍能看出回程方向。
+    const dx = f.X(s.x) - w / 2,
+      dz = f.Y(s.z) - H / 2;
+    const scale = Math.max(1, Math.abs(dx) / (w / 2 - R * 2), Math.abs(dz) / (H / 2 - R * 2));
+    g.translate(w / 2 + dx / scale, H / 2 + dz / scale);
     g.rotate(-s.yaw);
     g.beginPath();
     g.moveTo(0, -R * 2);
@@ -318,6 +322,7 @@ export class Hud {
       g.stroke();
     };
     if (S.mode === 'free' && S.cards) for (const k of S.cards) if (!k.got) mark(k.s, '#e2532d', 3.4 * d);
+    if (S.mode === 'downhill') T.splits.forEach((s, i) => mark(s, S.splits[i] ? '#80dfb1' : '#fff', 3.4 * d));
     for (const e of S.R) if (!e.me) mark(at(e.sim), '#6fc3cc', 3.6 * d);
     const y = Y(p.at(ms / T.len));
     g.fillStyle = '#ffb21a';
@@ -358,7 +363,7 @@ export class Hud {
       v.project(cam);
       const ok =
         !this.hideLab &&
-        S.mode !== 'trial' &&
+        !S.timed &&
         S.phase !== 'grid' &&
         !e.sim.hidden &&
         d < 60 &&
@@ -459,7 +464,9 @@ export class Hud {
   }
   msg(k, d) {
     if (k === 'count') this.big(d, '', 'count', 950);
-    else if (k === 'go') this.big('出发！', '', 'go', 900);
+    else if (k === 'go')
+      this.big('出发！', this.S.mode === 'downhill' ? `速降 ${Math.round(this.S.w.track.drop)} m` : '', 'go', 900);
+    else if (k === 'split') this.note(`计时点 ${d.n} · ${fmtTime(d.t, 2)} · ${Math.round(d.v * 3.6)} km/h`);
     else if (k === 'note' || k === 'air') this.note(k === 'air' ? `滞空 ${d.toFixed(1)} 秒` : d);
     else if (k === 'big') this.big(d, '', '', 2600);
     else if (k === 'lap') this.big(d.last ? '最后一圈' : `第 ${d.n} 圈`, `上一圈 ${fmtTime(d.t, 2)}`);
@@ -472,8 +479,8 @@ export class Hud {
       e.classList.add(d.up ? 'up' : 'down');
     } else if (k === 'finish')
       this.big(
-        this.S.mode === 'trial' ? fmtTime(d.t, 2) : `第 ${d.p} 名`,
-        this.S.mode === 'trial' ? '完成计时' : fmtTime(d.t, 2),
+        this.S.timed ? fmtTime(d.t, 2) : `第 ${d.p} 名`,
+        this.S.mode === 'downhill' ? '速降完赛' : this.S.timed ? '完成计时' : fmtTime(d.t, 2),
         'fin',
         4200,
       );

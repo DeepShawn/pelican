@@ -30,6 +30,7 @@ export const DEF = {
   bright: 1,
   gyro: false,
   labels: true,
+  postcardPopup: true,
   invert: false,
 };
 export const store = {
@@ -40,7 +41,7 @@ export const store = {
     put(k, this[k]);
   },
   /** 路线指纹：同一条路线（不含名字）的纪录归到一起 */
-  key(def, laps) {
+  key(def, laps, mode) {
     const s = encodeTrack({ ...def, name: '' });
     let a = 7,
       b = 13;
@@ -48,7 +49,7 @@ export const store = {
       a = (a * 31 + s.charCodeAt(i)) >>> 0;
       b = (b * 131 + s.charCodeAt(i)) >>> 0;
     }
-    return `${a.toString(36)}${b.toString(36)}x${laps}`;
+    return `${a.toString(36)}${b.toString(36)}x${laps}${mode === 'downhill' ? '-dh' : ''}`;
   },
   routes() {
     return get('routes', [])

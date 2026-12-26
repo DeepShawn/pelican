@@ -177,7 +177,7 @@ export function toggle(val, on, label) {
       type: 'button',
       role: 'switch',
       'aria-label': label,
-      'aria-checked': !!val,
+      'aria-checked': String(!!val),
       onclick: () => {
         val = !val;
         e.setAttribute('aria-checked', val);

@@ -44,6 +44,34 @@ for (const id of ['coast-1', 'spring-2']) {
   );
 }
 
+console.log('速降与水下隧道');
+for (const id of ['meadow-1', 'fjord-1', 'lagoon-1', 'pelican']) {
+  const { def } = TRACKS.find((e) => e.id === id);
+  const w = await world({ ...def, tunnel: true }),
+    t = w.track;
+  const s = make(w, LEVELS[1]);
+  if (t.closed) {
+    const i = t.tube.first + Math.round(70 / t.ds);
+    const a = w.ground(t.x[i], t.z[i], 0.19, { water: true });
+    ok(a.water && !a.tunnel, `${def.name}从水面穿过隧道上方不会被带入车道`);
+  } else {
+    ok(t.drop > 130 && t.ascent === 0 && t.splits.length === 2, `${def.name}全程下坡，有两个计时点`);
+  }
+  s.place(t.wrapS(t.startS - 5));
+  s.prog = -5;
+  let inside = 0;
+  for (let i = 0; i < 360 / DT && s.prog < t.finishS - t.startS; i++) {
+    s.step(DT, s.brain.think(DT, [s]));
+    if (s.gi.tunnel) inside += DT;
+    if (s.afloat || !s.onRoad || s.stats.crash) break;
+  }
+  ok(
+    s.prog >= t.finishS - t.startS && (t.closed ? inside > 10 : s.stats.top > 20),
+    `${def.name}全程没有摔车或冲出路面`,
+    t.closed ? `水下 ${inside.toFixed(1)} 秒` : `最高 ${Math.round(s.stats.top * 3.6)} km/h`,
+  );
+}
+
 console.log('八人混战');
 {
   const { def } = TRACKS.find((t) => t.id === 'coast-2');

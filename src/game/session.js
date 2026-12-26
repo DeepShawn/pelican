@@ -24,12 +24,14 @@ const DUST = {
 };
 
 export class Session {
-  /** o：{ mode:'free'|'race'|'trial'|'online'|'demo', laps, ai, level, items, me:{cfg}, net, ghost, auto } */
+  /** o：{ mode:'free'|'race'|'trial'|'downhill'|'online'|'demo', laps, ai, level, items, me:{cfg}, net, ghost, auto } */
   constructor(app, world, o) {
     this.app = app;
     this.w = world;
     this.o = o;
     this.mode = o.mode;
+    this.timed = o.mode === 'trial' || o.mode === 'downhill';
+    this.splits = [];
     this.t = 0;
     this.race = 0;
     this.phase = 'ride';
@@ -61,8 +63,8 @@ export class Session {
     this.camPos = V();
     this._grid();
     this.app.audio?.world(world);
-    if (this.mode === 'trial') this._loadGhost();
-    if (this.mode === 'race' || this.mode === 'trial' || this.mode === 'online') {
+    if (this.timed) this._loadGhost();
+    if (this.mode === 'race' || this.timed || this.mode === 'online') {
       this.phase = 'intro';
       this.introT = this.mode === 'online' ? 1.2 : 4.2;
       this.count = 3.6;
@@ -76,10 +78,7 @@ export class Session {
   _ambient() {
     const w = this.w;
     this.amb?.dispose();
-    const k =
-      w.weather === 'rain'
-        ? 'rain'
-        : { spring: 'petal', autumn: 'leaf', desert: 'dustm', alpine: 'pollen', coast: 'pollen' }[w.def.biome];
+    const k = w.weather === 'rain' ? 'rain' : { spring: 'petal', autumn: 'leaf', desert: 'dustm' }[w.def.biome] || 'pollen';
     this.amb = k ? new Ambient(this.app, k) : null;
     if (this.amb) w.group.add(this.amb.mesh);
     this.app.post.u.uWetLens.value = w.weather === 'rain' ? 0.6 : 0;
@@ -576,6 +575,15 @@ export class Session {
           this.app.audio?.lap(lap + 1 === this.laps);
         }
       }
+      if (this.mode === 'downhill') {
+        const i = this.splits.length,
+          at = T.splits[i];
+        if (at !== undefined && s.prog >= at - T.startS) {
+          const t = this.race - (s.prog - (at - T.startS)) / Math.max(s.v, 1);
+          this.splits.push(t);
+          this.say('split', { n: i + 1, t, v: s.v });
+        }
+      }
       if (s.prog >= this.total) {
         const over = (s.prog - this.total) / Math.max(s.v, 1);
         e.fin = Math.max(0.01, this.race - over);
@@ -612,7 +620,7 @@ export class Session {
         this.o.onEnd?.(this.result());
       }
     }
-    if (this.mode === 'trial') this._record(dt);
+    if (this.timed) this._record(dt);
   }
   _finished(e) {
     if (!e.me) {
@@ -623,12 +631,12 @@ export class Session {
     this.phase = 'done';
     const p = this.ord.filter((x) => x.fin && x !== e && x.fin < e.fin).length + 1;
     e.pos = p;
-    e.sim.win = p <= 3 || this.mode === 'trial';
+    e.sim.win = p <= 3 || this.timed;
     this.endT = this.mode === 'online' ? 4.5 : 5;
     this.say('finish', { p, t: e.fin });
     this.app.audio?.finish(p);
     this.fx.confetti(e.sim.x, e.sim.y + 2.5, e.sim.z, 110);
-    if (this.mode === 'trial') this._saveGhost(e);
+    if (this.timed) this._saveGhost(e);
   }
   _aiUse(e) {
     const s = e.sim,
@@ -700,7 +708,7 @@ export class Session {
       cand.push({
         s,
         v: hi * 0.05 + wa * 0.6 + (o.bridge ? 1.4 : 0) + (T.over[o.i] ? 1.2 : 0),
-        title: T.over[o.i] ? '立交' : o.bridge ? '长桥' : wa > 2 ? '水岸' : hi > 24 ? '高处' : '林间',
+        title: o.tunnel ? '水下隧道' : T.over[o.i] ? '立交' : o.bridge ? '长桥' : wa > 2 ? '水岸' : hi > 24 ? '高处' : '林间',
       });
     }
     cand.sort((a, b) => b.v - a.v);
@@ -724,7 +732,7 @@ export class Session {
     if (!this.cards || this.mode !== 'free') return;
     const s = this._me.sim;
     for (const c of this.cards)
-      if (!c.got && Math.hypot(c.x - s.x, c.z - s.z) < this.w.track.hw + 2.5 && s.v > 1) {
+      if (!c.got && Math.hypot(c.x - s.x, c.z - s.z, c.y - s.y) < this.w.track.hw + 2.5 && s.v > 1) {
         c.got = true;
         this.score.cards++;
         this.o.onCard?.(c, this);
@@ -734,7 +742,7 @@ export class Session {
   // ---------- 计时：幽灵 ----------
   _loadGhost() {
     const g = this.o.ghost;
-    this.medals = medalTimes(this.w.track, this.laps);
+    this.medals = medalTimes(this.w.track, this.laps, this.mode === 'downhill');
     this.rec = [];
     this.recT = 0;
     if (!g) return;
@@ -858,6 +866,11 @@ export class Session {
             this.app.input.rumble(1, 350);
             this.say('crash', v.kind);
           }
+        } else if (v.type === 'respawn' && e.me) {
+          this.rig.reset();
+        } else if (v.type === 'splash' && near) {
+          fx.splash(s.x, 0, s.z, 0.75);
+          au?.splash(vol * 0.6);
         } else if (v.type === 'hop') {
           if (near) au?.hop(vol);
         } else if (v.type === 'flap') {
@@ -961,11 +974,11 @@ export class Session {
           e.dT -= 1;
           fx.dust(rx, s.y, rz, s.vx, s.vz, 0.55 + s.slip * 2, c);
         }
-        if (wet) {
+        if ((wet && !s.gi?.tunnel) || s.afloat) {
           e.wT = (e.wT || 0) + dt * s.v * 5;
           while (e.wT > 1) {
             e.wT -= 1;
-            fx.spray(rx, s.y + 0.1, rz, s.vx, s.vz, 1);
+            fx.spray(rx, s.afloat ? 0.08 : s.y + 0.1, rz, s.vx, s.vz, 1);
             if (Math.random() < 0.4) fx.spray(fxx, s.y + 0.05, fz, s.vx, s.vz, 0.7);
           }
         }
@@ -1048,6 +1061,7 @@ export class Session {
       this._gf ||
       (this._gf = (x, z) => {
         const h = this.w.terrain.heightAt(x, z);
+        if (this._me.sim.gi.tunnel) return h;
         return this.w.hasWater ? Math.max(h, 0.05) : h;
       })
     );
@@ -1056,6 +1070,10 @@ export class Session {
     const me = this._me,
       inp = this.app.input,
       g = this._ground();
+    const inside = me.sim.gi.tunnel;
+    this.rig.tunnel = inside ? this.w.track : null;
+    if (this.amb) this.amb.mesh.visible = !inside;
+    this.app.post.u.uWetLens.value = !inside && this.w.weather === 'rain' ? 0.6 : 0;
     this.cam.aspect = this.app.aspect;
     if (this.orbit) {
       const o = this.orbit;
@@ -1166,6 +1184,7 @@ export class Session {
     u.uWarm.value = b.warm * (W.night ? 0.3 : 1);
     u.uSat.value = b.sat;
     u.uCon.value = b.con;
+    if (W.water) W.water.uni.uWake.value.set(s.x, s.z, s.afloat ? s.vx : 0, s.afloat ? s.vz : 0);
     const k =
       this.orbit || this.phase === 'intro' || this.phase === 'done' || this.mode === 'demo'
         ? 0
@@ -1187,6 +1206,7 @@ export class Session {
     } else G.uHeadP.value.w = 0;
   }
   sunScreen() {
+    if (this._me.sim.gi.tunnel && this.cam.position.y < 0) return null;
     const d = this.app.sky.sunDir,
       v = this.v3.copy(d).multiplyScalar(5000).add(this.cam.position);
     this.cam.getWorldDirection(this.focus);
@@ -1260,7 +1280,7 @@ export class Session {
 
   respawnMe() {
     const s = this._me.sim;
-    if (s.crash > 0 || this._me.fin) return;
+    if (this._me.fin) return;
     s.respawn();
     this.rig.reset();
   }

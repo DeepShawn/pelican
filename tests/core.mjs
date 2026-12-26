@@ -71,6 +71,64 @@ console.log('骑行物理');
   const glide = air(true, 4);
   ok(hop > 0.4 && hop < 0.9, '普通起跳滞空', `${hop.toFixed(2)} 秒`);
   ok(glide > hop * 2.5, '扑翼加滑翔明显飞得更久', `${glide.toFixed(2)} 秒`);
+
+  console.log('大世界与落水');
+  const away = (x, z, y, yaw, v) => {
+    s.place(250);
+    Object.assign(s, { x, y, z, yaw, vx: -Math.sin(yaw) * v, vz: -Math.cos(yaw) * v, v, free: true });
+    w.ground(x, z, y + 0.35, s.gi);
+  };
+  w.terrain.F.fill(3);
+  for (const sign of [-1, 1]) {
+    away(sign * 998, 90, 3, (-sign * Math.PI) / 2, 10);
+    run(s, 4, { throttle: 1 });
+    ok(sign * s.x > 1030 && s.v > 8 && s.y === 3, `越过 x = ${sign * 1000} 仍能前进`);
+    away(90, sign * 998, 3, sign > 0 ? Math.PI : 0, 10);
+    run(s, 4, { throttle: 1 });
+    ok(sign * s.z > 1030 && s.v > 8 && s.y === 3, `越过 z = ${sign * 1000} 仍能前进`);
+  }
+  w.terrain.F.fill(13);
+  ok(Math.abs(w.terrain.heightAt(954, 0) - 8) < 0.001 && w.terrain.heightAt(-8500, 0) === 13, '远近高度图平滑衔接并向外延伸');
+  w.terrain.H.fill(-14);
+  away(0, 90, 0, -Math.PI / 2, 0);
+  run(s, 3, { throttle: 1 });
+  const float = s.afloat && s.x > 8 && s.y > -0.3 && s.stats.crash === 0;
+  run(s, 0.6, { throttle: 1, steer: 1 });
+  ok(float && s.yaw < -1.75, '休闲落水后能从静止踩踏、漂浮和转向');
+  const size = Math.sqrt(w.terrain.H.length);
+  for (let i = 0; i < w.terrain.H.length; i++) w.terrain.H[i] = ((i % size) * 2 - size) * 0.08;
+  away(-5, 90, -0.16, -Math.PI / 2, 4);
+  run(s, 3, { throttle: 1 });
+  ok(!s.afloat && s.x > 3 && s.y > 0, '能从缓坡骑回岸上');
+
+  w.terrain.H.fill(-14);
+  T.bridge.fill(1);
+  away(0, 90, 0, -Math.PI / 2, 4);
+  s.free = false;
+  s.ghostT = s.shield = 3;
+  run(s, 0.2, { throttle: 1 });
+  const wet = s.crashKind === 'water' && s.crash > 0;
+  run(s, 2.5, { throttle: 1 });
+  ok(wet && s.onRoad && !s.afloat && !s.crash && s.v > 4, '比赛落水后即使处于保护期也会自动回到路上');
+
+  console.log('护栏脱困');
+  for (const side of [-1, 1]) {
+    s.place(300, side * T.hw);
+    s.yaw -= (side * Math.PI) / 2;
+    s.vx = -Math.sin(s.yaw) * 2;
+    s.vz = -Math.cos(s.yaw) * 2;
+    run(s, 3, { throttle: 1 });
+    ok(s.s > 308 && s.v > 4 && Math.abs(s.lat) < T.hw && !s.crash, `低速正撞${side < 0 ? '左' : '右'}护栏后能继续踩踏`);
+  }
+  s.place(300, T.hw);
+  s.ghostT = s.shield = 0;
+  s.yaw -= Math.PI / 2;
+  s.vx = -Math.sin(s.yaw) * 9;
+  s.vz = -Math.cos(s.yaw) * 9;
+  run(s, 0.1, { throttle: 1 });
+  const rail = s.crashKind === 'rail' && s.crash > 0;
+  run(s, 3, { throttle: 1 });
+  ok(rail && s.onRoad && !s.crash && s.s > 304 && s.v > 4, '高速撞栏自动回正且不会反复摔车');
 }
 
 console.log('护栏');
@@ -205,6 +263,22 @@ for (const biome of Object.keys(BIOMES)) {
 
 console.log('分享码');
 {
+  const lagoon = TRACKS.find((e) => e.id === 'lagoon-1').def;
+  const off = new Track(lagoon, BIOMES.lagoon.make(lagoon.seed));
+  const shared = decodeTrack(encodeTrack({ ...lagoon, tunnel: true }));
+  const under = new Track(shared, BIOMES.lagoon.make(shared.seed));
+  ok(
+    off.minY > 0 &&
+      !off.tunnel &&
+      shared.tunnel &&
+      under.minY < -8 &&
+      under.tube.length > 310 &&
+      Math.max(...under.grade.map(Math.abs)) < 0.14,
+    '默认走桥，开启水下隧道后分享码保留下潜路线与可骑坡度',
+  );
+  const dry = TRACKS.find((e) => e.id === 'meadow-1').def;
+  const t = new Track({ ...dry, tunnel: true }, BIOMES.meadow.make(dry.seed));
+  ok(!t.tunnel && t.minY > 0, '未跨水的路线不会生成隧道');
   let same = 0;
   for (const { def } of TRACKS) {
     const d = decodeTrack(encodeTrack(def));

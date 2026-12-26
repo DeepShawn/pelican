@@ -631,7 +631,7 @@ export class Props {
     for (let a = -1; a <= 1; a++)
       for (let b = -1; b <= 1; b++) {
         const l = this.col.get((cx + a) * 1024 + cz + b);
-        if (l) for (const o of l) if (Math.hypot(o.x - x, o.z - z) < o.R + r && y < o.y + 6) return o;
+        if (l) for (const o of l) if (Math.hypot(o.x - x, o.z - z) < o.R + r && y > o.y - 1.5 && y < o.y + 6) return o;
       }
     return null;
   }
@@ -769,6 +769,14 @@ export class Props {
       const sd = r.sign(),
         off = hw + 5.2;
       let run = [];
+      const commitRun = () => {
+        if (run.length < 2) return;
+        this.poles.push(run);
+        for (const p of run) {
+          this.avoid.push({ x: p.x, z: p.z, r: 1.6 });
+          this._solid(p.x, p.z, 0.16, p.y);
+        }
+      };
       for (let s = r.range(0, 20); s < t.len - 12; s += 34) {
         t.pos(s, sd * off, o);
         const h = T.heightAt(o.px, o.pz);
@@ -779,15 +787,13 @@ export class Props {
           this.houses.some((q) => Math.hypot(q.x - o.px, q.z - o.pz) < q.R + 0.8) ||
           Math.abs(o.k) > 0.05;
         if (bad) {
-          if (run.length > 1) this.poles.push(run);
+          commitRun();
           run = [];
           continue;
         }
         run.push({ x: o.px, y: h, z: o.pz, yaw: Math.atan2(-o.tx, -o.tz) });
-        this.avoid.push({ x: o.px, z: o.pz, r: 1.6 });
-        this._solid(o.px, o.pz, 0.16, h);
       }
-      if (run.length > 1) this.poles.push(run);
+      commitRun();
     }
     // 路灯：聚落附近与起终点附近常设，夜间全线加密
     this.lamps = [];
@@ -799,7 +805,7 @@ export class Props {
       const sd = Math.round(s / 32) % 2 ? 1 : -1;
       t.pos(s, sd * (hw + (o.bridge ? 0.62 : 1.5)), o);
       const y = o.bridge ? o.py : T.heightAt(o.px, o.pz);
-      if (o.over) continue;
+      if (o.over || o.tunnel) continue;
       let bad = false;
       if (T.roadDist(o.px, o.pz) < hw + 0.8 && !o.bridge) bad = true;
       if (bad) continue;

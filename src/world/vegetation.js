@@ -4,7 +4,7 @@ import { RNG, Noise, hash2, clamp, lerp, smooth, TAU, mod } from '../core/math.j
 import { patch } from '../gfx/shared.js';
 import { leafAtlas, SPECIES } from './foliage.js';
 import { HALF } from './biomes.js';
-import { TN, TCELL } from './terrain.js';
+import { TN, TCELL, heightGLSL } from './terrain.js';
 
 const WIND = /* glsl */ `
   vec2 windAt( vec2 p ) { float g = textureLod( uNoiseTex, p * 0.0042 - uWind.xy * uWind.w * 0.030, 0.0 ).r; float g2 = textureLod( uNoiseTex, p * 0.021 - uWind.xy * uWind.w * 0.11, 0.0 ).g; return uWind.xy * uWind.z * ( 0.20 + 1.1 * smoothstep( 0.25, 0.8, g ) + 0.35 * ( g2 - 0.5 ) ); }
@@ -547,7 +547,7 @@ export class Vegetation {
   // ---------------- 草 ----------------
   _groundUni() {
     const t = this.terr;
-    return { uH: { value: t.hTex }, uCtl: { value: t.ctlTex }, uHN: { value: t.nRT.texture } };
+    return { uH: { value: t.hTex }, uHF: { value: t.fTex }, uCtl: { value: t.ctlTex }, uHN: { value: t.nRT.texture } };
   }
   _grass() {
     const { app, biome: b } = this,
@@ -607,10 +607,9 @@ export class Vegetation {
         key: 'grass' + d.K + '_' + d.size + '_' + d.rows,
         defines: { NO_CANOPY: 0 },
         uniforms: uni,
-        vHead: /* glsl */ `uniform highp sampler2D uH; uniform sampler2D uCtl, uHN; uniform vec3 uC1, uC2; uniform vec4 uP; uniform float uD; attribute vec4 aB, aO; varying vec3 vGc; varying float vGt; vec3 gPos; ${WIND}
-        float gH( vec2 w ) { vec2 g = ( w + ${HALF}.0 ) / ${TCELL}.0; vec2 i = floor( g ), f = g - i; ivec2 p = clamp( ivec2( i ), ivec2( 0 ), ivec2( ${TN - 2} ) ); return mix( mix( texelFetch( uH, p, 0 ).r, texelFetch( uH, p + ivec2( 1, 0 ), 0 ).r, f.x ), mix( texelFetch( uH, p + ivec2( 0, 1 ), 0 ).r, texelFetch( uH, p + ivec2( 1, 1 ), 0 ).r, f.x ), f.y ); }`,
+        vHead: /* glsl */ `${heightGLSL} uniform sampler2D uCtl, uHN; uniform vec3 uC1, uC2; uniform vec4 uP; uniform float uD; attribute vec4 aB, aO; varying vec3 vGc; varying float vGt; vec3 gPos; ${WIND}`,
         vNormal: /* glsl */ `{ const int K = ${d.K}; float sp = ${(d.size / d.K).toFixed(6)}; vec2 cell = vec2( float( gl_InstanceID % K ), float( gl_InstanceID / K ) ); vec2 org = modelMatrix[ 3 ].xz; vec2 ac = floor( org / sp + 0.5 ) + cell; vec2 r1 = h22( ac + 0.37 ), r2 = h22( ac * 1.37 + 19.1 ); vec2 w = org + ( cell + r1 ) * sp + aO.xy * sp * 0.62;
-          float cd = distance( cameraPosition.xz, w ); vec2 uvn = ( w + ${HALF}.0 ) / ${HALF * 2}.0 + ${(0.5 / TN).toFixed(8)}; vec4 ctl = textureLod( uCtl, uvn, 0.0 ); vec4 ma = textureLod( uNoiseTex, w * 0.0047, 0.0 ), mb = textureLod( uNoiseTex, w * 0.031 + 0.37, 0.0 ), mc = textureLod( uNoiseTex, w * 0.17, 0.0 ); vec2 nx = textureLod( uHN, uvn, 0.0 ).xy; vec3 Nw = vec3( nx.x, sqrt( max( 0.0, 1.0 - dot( nx, nx ) ) ), nx.y ); float y = gH( w );
+          float cd = distance( cameraPosition.xz, w ); vec2 uvn = ( w + ${HALF}.0 ) / ${HALF * 2}.0 + ${(0.5 / TN).toFixed(8)}; vec4 ctl = textureLod( uCtl, uvn, 0.0 ); vec4 ma = textureLod( uNoiseTex, w * 0.0047, 0.0 ), mb = textureLod( uNoiseTex, w * 0.031 + 0.37, 0.0 ), mc = textureLod( uNoiseTex, w * 0.17, 0.0 ); vec2 nx = textureLod( uHN, uvn, 0.0 ).xy; vec3 Nw = vec3( nx.x, sqrt( max( 0.0, 1.0 - dot( nx, nx ) ) ), nx.y ); float y = terrainH( w );
           float m = 1.0 - smoothstep( 0.40, 0.66, ctl.r + ( mc.g - 0.5 ) * 0.42 ); m *= smoothstep( uP.w * 0.75, uP.w * 1.25 + 0.2, y + ( mb.r - 0.5 ) * 1.6 ); m *= 1.0 - smoothstep( 0.17, 0.30, 1.0 - Nw.y ); m *= 1.0 - 0.72 * smoothstep( 0.45, 0.95, ctl.g ); m *= mix( smoothstep( 0.52, 0.72, mb.b * 0.5 + mc.b * 0.5 + uD * 0.25 ), 1.0, smoothstep( 0.4, 0.8, uD ) ); float far = 1.0 - smoothstep( uP.z * 0.72, uP.z * 0.98, cd );
           float h = uP.x * aB.w * ( 0.55 + 0.75 * r2.x * r2.x ) * ( 0.55 + 0.95 * smoothstep( 0.30, 0.72, mb.g * 0.6 + mc.r * 0.4 ) ) * m * far; if ( m < 0.12 || h < 0.03 ) h = 0.0; float t = aB.y, a = aB.x + r1.x * 6.2831853; vec2 dir = vec2( cos( a ), sin( a ) ); vec2 vd = normalize( cameraPosition.xz - w + 1e-3 ); vec2 side = normalize( mix( vec2( -dir.y, dir.x ), vec2( -vd.y, vd.x ), 0.45 ) );
           vec2 wv = windAt( w ); float fl = sin( uTime * ( 3.2 + r2.y * 2.0 ) + dot( w, vec2( 1.3, 0.9 ) ) ); vec2 bend = dir * ( 0.28 + 0.42 * r2.y ) + wv * ( 0.42 + 0.16 * fl ); float tb = t * t; float wd = aO.w * ( 1.0 + cd * 0.030 ) * ( 0.8 + 0.5 * r1.y ) * ( h > 0.0 ? 1.0 : 0.0 ); float bl = length( bend ); gPos = vec3( w.x - org.x, y - modelMatrix[ 3 ].y - 0.03, w.y - org.y ); gPos.xz += bend * tb * h + side * aB.z * wd; gPos.y += t * h * ( 1.0 - 0.22 * min( bl, 1.2 ) * t );
@@ -682,9 +681,9 @@ export class Vegetation {
         uF: { value: cols },
         uP: { value: new THREE.Vector4(b.grass.height, 0, 42, b.water ? b.shoreH : -100) },
       },
-      vHead: /* glsl */ `uniform highp sampler2D uH; uniform sampler2D uCtl, uHN; uniform vec3 uF[ 4 ]; uniform vec4 uP; attribute vec2 aB; varying vec3 vGc; ${WIND}`,
+      vHead: /* glsl */ `${heightGLSL} uniform sampler2D uCtl, uHN; uniform vec3 uF[ 4 ]; uniform vec4 uP; attribute vec2 aB; varying vec3 vGc; ${WIND}`,
       vBegin: /* glsl */ `{ const int K = ${K}; float sp = ${(size / K).toFixed(6)}; vec2 cell = vec2( float( gl_InstanceID % K ), float( gl_InstanceID / K ) ), org = modelMatrix[ 3 ].xz, ac = floor( org / sp + 0.5 ) + cell; vec2 r1 = h22( ac + 5.3 ), r2 = h22( ac * 1.7 + 3.1 ); vec2 w = org + ( cell + r1 ) * sp; vec2 uvn = ( w + ${HALF}.0 ) / ${HALF * 2}.0 + ${(0.5 / TN).toFixed(8)}; vec4 ctl = textureLod( uCtl, uvn, 0.0 ); vec4 mb = textureLod( uNoiseTex, w * 0.022 + 0.11, 0.0 ), mc = textureLod( uNoiseTex, w * 0.17, 0.0 ); vec2 nx = textureLod( uHN, uvn, 0.0 ).xy;
-        ivec2 ip = ivec2( ( w + ${HALF}.0 ) / ${TCELL}.0 ); vec2 f = fract( ( w + ${HALF}.0 ) / ${TCELL}.0 ); float y = mix( mix( texelFetch( uH, ip, 0 ).r, texelFetch( uH, ip + ivec2( 1, 0 ), 0 ).r, f.x ), mix( texelFetch( uH, ip + ivec2( 0, 1 ), 0 ).r, texelFetch( uH, ip + ivec2( 1, 1 ), 0 ).r, f.x ), f.y ); float cd = distance( cameraPosition.xz, w );
+        float y = terrainH( w ); float cd = distance( cameraPosition.xz, w );
         float cl = smoothstep( 0.50, 0.68, mb.r ) * 0.75 + 0.05; float m = step( r2.x, cl ) * step( ctl.r + ( mc.g - 0.5 ) * 0.4, 0.42 ) * step( uP.w + 0.3, y ) * step( dot( nx, nx ), 0.22 ) * step( ctl.g, 0.55 ) * ( 1.0 - smoothstep( 30.0, uP.z, cd ) ); float h = uP.x * ( 0.62 + 0.55 * r2.y ) * m; float s = ( 0.85 + 0.7 * r1.x ) * m; float an = r1.y * 6.283; mat2 rt = mat2( cos( an ), sin( an ), -sin( an ), cos( an ) ); vec2 wv = windAt( w ); vec2 off = rt * position.xz * s; float ty = min( position.y, 1.0 ); off += ( wv * 0.35 + ( r2 - 0.5 ) * 0.3 ) * h * ty * ty;
         transformed = vec3( w.x - org.x + off.x, y - modelMatrix[ 3 ].y + ty * h + ( position.y - ty ) * s, w.y - org.y + off.y ); int ci = int( mod( floor( mb.g * 11.0 + r1.x * 1.3 ), 4.0 ) ); vec3 pc = uF[ ci ]; vGc = aB.x < 0.5 ? vec3( 0.09, 0.15, 0.03 ) : aB.x < 1.5 ? pc * ( 0.55 + 0.45 * aB.y ) : vec3( 0.75, 0.48, 0.06 ); }`,
       vNormal: 'objectNormal = vec3( 0.0, 1.0, 0.0 );',

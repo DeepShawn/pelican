@@ -144,6 +144,7 @@ export class World {
     const cp = cam.position;
     this.terrain.update(cp);
     this.water?.update(cp);
+    this.road.updateFish?.(this.time, cp);
     const f = this._f || (this._f = new THREE.Vector3());
     cam.getWorldDirection(f);
     this.veg.update(cp, f, Math.tan((cam.fov * Math.PI) / 360) * cam.aspect);
@@ -207,11 +208,14 @@ export class World {
     const dx = x - o.x,
       dz = z - o.z,
       along = dx * o.tx + dz * o.tz;
-    const br = t.bridge[o.i];
+    const br = t.bridge[o.i] && t.bridge[t.i(o.i + 1)];
+    const fromWater = o.water;
+    o.water = false;
     if (al < hw + (br ? 0.9 : 0.6) && Math.abs(along) < 2.5) {
       const lc = clamp(o.lat, -hw, hw),
         dy = o.y - lc * Math.tan(o.bank) - 0.012 * Math.abs(lc);
-      if (dy - y < 1.25 && (br ? y - dy < 40 : true)) {
+      // 在海面从上方经过隧道时，不能被吸到玻璃下方的车道上。
+      if (dy - y < 1.25 && (!br || (o.tunnel ? !fromWater && y - dy < 4 : y - dy < 40))) {
         on = true;
         let gy = dy;
         const tb = -Math.tan(o.bank);
@@ -238,10 +242,17 @@ export class World {
         o.gy = gy;
         o.surfKey = this.def.surface;
         o.surface = SURF[this.def.surface];
-        if (br) o.rail = hw + 0.02;
+        if (br && (o.tunnel || y - dy < 1.45)) o.rail = hw + 0.02;
       }
     }
-    if (!on) {
+    if (!on && this.hasWater && th < -0.16) {
+      // 水面承托车轮。保留真实海床供渲染，避免把海床的坡度施加给漂浮的车。
+      o.water = true;
+      o.gy = -0.16;
+      o.gx = o.gz = o.bankA = 0;
+      o.surfKey = 'water';
+      o.surface = SURF.water;
+    } else if (!on) {
       const e = 0.9,
         hx = this.terrain.heightAt(x + e, z) - this.terrain.heightAt(x - e, z),
         hz = this.terrain.heightAt(x, z + e) - this.terrain.heightAt(x, z - e);
@@ -262,12 +273,13 @@ export class World {
       if (this.road?.railMask?.[q][o.i]) o.rail = hw + 0.7;
       else if (this.fence?.[q][o.i]) o.rail = hw + 1.2;
     }
+    o.tunnel = on && o.tunnel;
     o.on = on;
     return o;
   }
   hit(x, z, r, y) {
     const h = this.veg.hit(x, z, r);
-    if (h && y < h.y + 4) return h;
+    if (h && y > h.y - 1.5 && y < h.y + 4) return h;
     return this.props.hit?.(x, z, r, y) || null;
   }
   dispose() {
