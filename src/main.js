@@ -283,11 +283,21 @@ class App {
     return S;
   }
   _hints() {
-    if (this.hinted) return;
-    this.hinted = 1;
+    const { bikeKey, bike } = this.session.me.sim;
+    this.hinted ??= new Set();
+    if (this.hinted.has(bikeKey)) return;
+    this.hinted.add(bikeKey);
     const L = this.input.touch.active
-      ? ['左下角左右滑动转向，车会自己往前走', '翅膀键起跳，空中再按住可连续扑翼', '红点是明信片机位，骑过去自动拍照']
-      : ['W 踩踏，A D 转向，Shift 冲刺', '空格起跳并滑翔，空中再按住可连续扑翼', 'C 换视角，F 拍照，Z 自动骑行，Esc 菜单'];
+      ? [
+          bike.motor ? `自动给油，按住闪电键${bike.action}` : '左下角左右滑动转向，车会自己往前走',
+          '翅膀键起跳，空中再按住可连续扑翼',
+          '红点是明信片机位，骑过去自动拍照',
+        ]
+      : [
+          bike.motor ? `W 给油，A D 转向，Shift ${bike.action}` : 'W 踩踏，A D 转向，Shift 冲刺',
+          '空格起跳并滑翔，空中再按住可连续扑翼',
+          'C 换视角，F 拍照，Z 自动骑行，Esc 菜单',
+        ];
     L.forEach((t, i) => setTimeout(() => this.state === 'ride' && this.hud.note(t), 1200 + i * 3400));
   }
   _end(r, S) {
@@ -365,7 +375,7 @@ class App {
     S.orbit.bias = this.ui.sideBias();
     S.orbit.lift = wide ? 0 : 0.56;
     S.orbit.raw = !wide;
-    S.orbit.fov = wide ? 34 : 66;
+    S.orbit.fov = wide ? 34 : 72;
   }
   restyle() {
     const S = this.session;

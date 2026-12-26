@@ -148,6 +148,15 @@ export class Brain {
     for (const r of t.ramps) {
       let d = r.s - s.s;
       if (t.closed && d < -t.len / 2) d += t.len;
+      // 机车从跳台高速起飞后往往越过整个入弯刹车区。提前选定较宽的一侧，直到后轮离开跳台。
+      if (s.bike.motor) {
+        if (d > -r.len - 1 && d < Math.max(26, v * 1.75)) {
+          const side = r.lat ? -Math.sign(r.lat) : Math.sign(this.bias) || 1;
+          const target = r.lat + side * (r.w * 0.5 + 1.1);
+          want = target - t.line[at(d)];
+        }
+        continue;
+      }
       if (d > -1 && d < 26 && Math.abs(r.lat - s.lat) < r.w * 0.5 + 0.9) {
         const go = this.lv.item > 0.5;
         if (go) want = r.lat - t.line[at(d)];
@@ -155,7 +164,7 @@ export class Brain {
       }
     }
     this.off = damp(this.off, want, 2.4, dt);
-    const Ld = clamp(3.2 + v * 0.62, 5, 17);
+    const Ld = clamp(3.2 + v * 0.62, 5, s.bike.motor ? 26 : 17);
     const j = at(Ld),
       lat = clamp(t.line[j] + this.off, -t.hw + 0.55, t.hw - 0.55);
     const tx = t.x[j] - t.tz[j] * lat,
@@ -171,13 +180,14 @@ export class Brain {
     // 速度控制
     const cs = L.corner * this.skill * (W.wet ? 0.88 : 1) * (1 - 0.18 * this.relax) * Math.sqrt(s.bike.mu);
     let vt = 99;
+    const speeds = s.bike.motor ? t.motorVmax : t.vmax;
     for (let d = 0; d <= 6 + v * 1.2; d += 4) {
       const i = at(d + 1);
-      const lim = t.vmax[i] * cs + (Math.abs(s.lat - t.line[i]) > 1.6 ? -0.8 : 0) + d * 0.05;
+      const lim = speeds[i] * cs + (Math.abs(s.lat - t.line[i]) > 1.6 ? -0.8 : 0) + d * 0.05;
       vt = Math.min(vt, lim);
     }
     if (!s.onRoad) vt = Math.min(vt, 9);
-    if (this.relax) vt = Math.min(vt, 8.6);
+    if (this.relax) vt = Math.min(vt, s.bike.motor && this.assist ? 18 : 8.6);
     if (s.ink > 0) vt = Math.min(vt * 0.86, 10);
     const e = vt - v;
     inp.throttle = e > 0.4 ? 1 : e > 0 ? 0.6 : 0;
@@ -189,10 +199,11 @@ export class Brain {
     // 冲刺：直道、上坡、尾流里才舍得用
     const up = t.roadGrade[at(6)];
     if (!this.relax) {
+      const reserve = s.bike.motor ? s.charge * 100 : s.stamina;
       if (this.sprintOn) {
-        if (s.stamina < 12 || e < 1) this.sprintOn = false;
+        if (reserve < 12 || e < 1) this.sprintOn = false;
       } else if (
-        s.stamina > lerp(96, 55, L.sprint) &&
+        reserve > lerp(96, 55, L.sprint) &&
         e > 2.4 &&
         (up > 0.02 || s.draft > 0.2 || this.r.chance(dt * 0.5 * L.sprint))
       )

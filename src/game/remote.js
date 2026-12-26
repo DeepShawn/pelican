@@ -1,6 +1,7 @@
 // 联机：本地骑手状态打包，以及远端骑手的插值外推。字段与 Sim 保持一致，渲染与碰撞无需区分。
 import { clamp, lerp, damp, wrapAngle } from '../core/math.js';
 import { BIKES } from '../entities/bike.js';
+import { validBike } from './motors.js';
 import { ITEM_KEYS } from './items.js';
 
 const F = {
@@ -59,8 +60,8 @@ export class RemoteSim {
     this.world = world;
     this.id = id;
     this.remote = true;
-    this.bikeKey = bike;
-    this.bike = BIKES[bike];
+    this.bikeKey = validBike(bike);
+    this.bike = BIKES[this.bikeKey];
     this.buf = [];
     this.off = null;
     this.seen = 0;

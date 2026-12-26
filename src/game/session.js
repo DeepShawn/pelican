@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { clamp, lerp, damp, sat, smooth, wrapAngle, RNG, TAU } from '../core/math.js';
 import { G } from '../gfx/shared.js';
 import { Sim, interact } from './physics.js';
+import { isMotor } from './motors.js';
 import { Brain, LEVELS, NAMES } from './ai.js';
 import { Rider } from '../entities/rider.js';
 import { Rig, VIEWS } from './camera.js';
@@ -191,7 +192,7 @@ export class Session {
       }
       const cfg = {
         species: sp,
-        bike: r.pick(['road', 'road', 'gravel', 'retro']),
+        bike: isMotor(mine.bike) ? mine.bike : r.pick(['road', 'road', 'gravel', 'retro']),
         paint: r.int(0, 7),
         hat: r.int(1, 3),
         hatColor: r.int(0, 7),
@@ -254,6 +255,7 @@ export class Session {
     const e = this._me,
       r = e.rider;
     e.cfg = { ...e.cfg, ...cfg };
+    if (e.sim.bikeKey !== e.cfg.bike) e.sim.setBike(e.cfg.bike);
     e.name = e.cfg.name;
     const n = new Rider(this.app, e.sim, e.cfg).attach(this.w);
     n.update(0.016, 1, this.cam);
@@ -753,7 +755,7 @@ export class Session {
   // ---------- 计时：幽灵 ----------
   _loadGhost() {
     const g = this.o.ghost;
-    this.medals = medalTimes(this.w.track, this.laps, this.mode === 'downhill');
+    this.medals = medalTimes(this.w.track, this.laps, this.mode === 'downhill', this._me.cfg.bike);
     this.rec = [];
     this.recT = 0;
     if (!g) return;
@@ -779,7 +781,7 @@ export class Session {
     });
     this.gm = m;
     r.root.traverse((o) => {
-      if (o.isMesh) o.material = m;
+      if (o.isMesh && o !== r.bike.plumes) o.material = m;
     });
   }
   _record(dt) {
@@ -801,6 +803,7 @@ export class Session {
       r(s.prog),
       r(s.v * 20),
       s.flapT > 0 ? 1 : 0,
+      s.sprinting ? 1 : 0,
     ]);
   }
   _ghostStep(dt) {
@@ -826,6 +829,7 @@ export class Session {
     s.open = damp(s.open, s.air ? 1 : 0, 8, dt);
     s.crank += s.cadence * dt;
     s.flapT = a[10] || 0;
+    s.sprinting = !!a[11];
     const v = a.length > 9 ? L(9, 20) : Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / 20 / 0.1;
     s.v = v;
     s.wheel += (v * dt) / 0.3;

@@ -45,7 +45,13 @@ export class Hud {
       ),
       (E.item = h('div.item', (E.iic = h('div.iic')), h('div.itx', (E.inm = h('b')), (E.itp = h('span'))))),
       (E.elev = h('canvas.elev')),
-      h('div.br', h('div.spd', (E.sp = h('b', '0')), h('span', 'km/h')), h('div.sta', (E.st = h('i'))), (E.gr = h('div.gr'))),
+      h(
+        'div.br',
+        h('div.spd', (E.sp = h('b', '0')), h('span', 'km/h')),
+        h('div.sta', (E.st = h('i'))),
+        (E.power = h('div.power', { hidden: true }, (E.action = h('b')), h('span', (E.level = h('i'))), (E.amount = h('b')))),
+        (E.gr = h('div.gr')),
+      ),
       (E.msg = h('div.msg', { 'aria-live': 'polite' })),
       (E.feed = h('div.feed', { 'aria-live': 'polite' })),
       (E.lab = h('div.labels')),
@@ -61,6 +67,11 @@ export class Hud {
     this.S = S;
     const T = S.w.track,
       E = this.e;
+    const { bike } = S.me.sim;
+    E.power.hidden = !bike.motor;
+    this.tb.spr.setAttribute('aria-label', bike.action || '冲刺');
+    if (bike.motor) this.tb.spr.dataset.action = bike.action;
+    else delete this.tb.spr.dataset.action;
     this.t = 9;
     this.pts = [];
     for (let i = 0; i < T.n; i += 3) this.pts.push([T.x[i], T.z[i]]);
@@ -139,6 +150,19 @@ export class Hud {
     const rate = !s.crash && (S.mode === 'downhill' || S.w.track.def.drop > 0) ? +s.speedRate.toFixed(1) : null;
     this._tx(E.gr, rate == null ? terrain : `${terrain} · ${rate > 0 ? '+' : ''}${rate} m/s²`);
     E.gr.classList.toggle('dr', s.draft > 0.25);
+    if (s.bike.motor) {
+      const electric = s.bikeKey === 'electric',
+        turbo = s.bikeKey === 'turbo',
+        gas = s.bikeKey === 'moto';
+      const level = turbo ? s.pressure : gas ? s.thr || 0 : s.charge;
+      const label = gas ? '油门' : turbo ? '涡压' : electric ? '电量' : '氮气';
+      const regen = electric && s.braking > 0.1 && !s.air && !s.afloat && s.v > 0.5 && level < 1;
+      this._tx(E.action, s.sprinting ? s.bike.action : regen ? '回充' : s.depleted ? (electric ? '充电中' : '补气中') : label);
+      this._tx(E.amount, s.bikeKey === 'nitro' ? (level * s.bike.duration).toFixed(1) + ' s' : Math.round(level * 100) + '%');
+      E.level.style.transform = `scaleX(${level.toFixed(3)})`;
+      E.power.classList.toggle('active', s.sprinting);
+      E.power.classList.toggle('empty', s.depleted);
+    }
     if (S.mode === 'free') {
       const q = S.score;
       this._tx(E.lap, `小鱼 ${q.fish}`);
@@ -608,7 +632,7 @@ export class Hud {
             t.thr = 1;
           },
         ),
-        btn(
+        (B.spr = btn(
           'spr',
           icon('sprint', 28),
           '冲刺',
@@ -618,7 +642,7 @@ export class Hud {
           () => {
             t.sprint = 0;
           },
-        ),
+        )),
         btn(
           'jmp',
           icon('wing', 36),

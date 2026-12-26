@@ -152,7 +152,7 @@ export class Rider {
     this.yaw = yaw;
     this.root.position.copy(this.pos);
     this.updateLight?.(s.gi, this.pos.y);
-    const stand = s.sprinting && !s.air ? 1 : 0;
+    const stand = !bike.motor && s.sprinting && !s.air ? 1 : 0;
     this.sway = damp(this.sway, stand ? Math.sin(s.crank) * 0.085 : 0, 12, dt);
     const spin = s.spinVis || 0;
     // 头部朝向：看向弯心；偶尔看向指定目标
@@ -172,19 +172,23 @@ export class Rider {
     this.fishT = Math.max(0, this.fishT - dt);
     const cr = s.crash > 0;
     bike.set({ steer: s.steerVis + (cr ? 0.5 * s.crashDir : 0), wheel: s.wheel, crank: s.crank });
+    if (bike.plumes) {
+      bike.plumes.visible = s.sprinting && !cr && !s.air;
+      bike.plumes.scale.z = 0.37 + 0.052 * Math.sin(t * 47) + 0.047 * Math.cos(t * 77);
+    }
     bike.uni.uLit.value = damp(bike.uni.uLit.value, G.uNight.value, 4, dt);
     bike.uni.uBrk.value = damp(bike.uni.uBrk.value, s.braking, 14, dt);
     const lean = s.lean + this.sway * 0.9;
     const st = this.st;
     Object.assign(st, {
-      crank: s.crank,
+      crank: bike.motor ? 0 : s.crank,
       lean: s.lean,
       pitch: pit,
       speed: sp,
       accel: s.accel || 0,
       latA: s.latA || 0,
       effort: s.effort || 0,
-      tuck: s.tuck,
+      tuck: bike.motor && s.sprinting ? 0.74 : s.tuck,
       stand,
       open: Math.max(s.open || 0, s.flapT > 0 ? 1 : 0),
       flap: s.flapT > 0 ? TAU / TUNE.flapPeriod : s.open > 0.3 && s.air ? 2.2 : 0,

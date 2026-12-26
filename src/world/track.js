@@ -1492,7 +1492,7 @@ export class Track {
       lk[i] = (2 * (ux * vz - uz * vx)) / (hypot2(ux, uz) * hypot2(vx, vz) * hypot2(C[0] - A[0], C[1] - A[1]) || 1);
     }
     this._gauss(lk, lk, 2);
-    for (let i = 0; i < n; i++) v[i] = Math.min(30, Math.sqrt((mu * 0.86 * G9) / Math.max(Math.abs(lk[i]), 1e-4)));
+    for (let i = 0; i < n; i++) v[i] = Math.min(48, Math.sqrt((mu * 0.86 * G9) / Math.max(Math.abs(lk[i]), 1e-4)));
     const R = this.closed ? 2 * n : n;
     for (let q = R - 2; q >= 0; q--) {
       const i = q % n,
@@ -1502,6 +1502,9 @@ export class Track {
       const dec = clamp(5.2 * mu + (g / scale) * G9, 1.5, 8);
       v[i] = Math.min(v[i], Math.sqrt(v[b] * v[b] + 2 * dec * this.ds * scale));
     }
+    // 两类车都遵守弯道和制动距离约束，单车保留原有的直道上限。
+    this.motorVmax = v.slice();
+    for (let i = 0; i < n; i++) v[i] = Math.min(30, v[i]);
   }
 
   // ---------- 赛道元素：跳台、道具箱、起终点、观景点 ----------

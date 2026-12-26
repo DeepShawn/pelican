@@ -39,16 +39,23 @@ try {
   globalThis.location = { protocol: 'http:', host: `localhost:${port}` };
   const f0 = fetch;
   globalThis.fetch = (u, o) => f0(String(u).startsWith('/') ? base + u : u, o);
-  const { Net, available, newCode } = await load(`export { Net, available, newCode } from './src/net/net.js';`);
+  const { Net, available, newCode, cleanCfg } = await load(
+    `export { Net, available, newCode, cleanCfg } from './src/net/net.js';`,
+  );
+  ok(
+    ['road', 'gravel', 'retro', 'moto', 'turbo', 'electric', 'nitro'].every((bike) => cleanCfg({ bike }).bike === bike) &&
+      ['__proto__', 'x', 42, ['moto']].every((bike) => cleanCfg({ bike }).bike === 'road'),
+    '联机支持七款载具，非法车型回退到公路车',
+  );
 
   console.log('进房');
   const ways = await available();
   ok(JSON.stringify(ways).includes('ws'), '页面能自动发现本机服务器');
   const code = newCode();
   const [A, B, C, D] = [new Net(), new Net(), new Net(), new Net()];
-  const cfg = { species: 2, bike: 'retro', paint: 99, hat: -4, hatColor: 'x', scarf: 1 };
+  const cfg = { species: 2, bike: 'turbo', paint: 99, hat: -4, hatColor: 'x', scarf: 1 };
   await A.open('ws', code, true, { name: '甲\u202e', cfg }, { track: 'abc' });
-  await B.open('ws', code, false, { name: '乙', cfg });
+  await B.open('ws', code, false, { name: '乙', cfg: { ...cfg, bike: 'nitro' } });
   await C.open('ws', code, false, { name: '丙'.repeat(40), cfg });
   ok(await until(() => [A, B, C].every((n) => n.lobby.players.length === 3)), '三人进房，名单一致');
   const [p, , q] = A.lobby.players;
@@ -82,6 +89,10 @@ try {
       .map((r) => r.id)
       .join();
   ok(ids(A) === ids(B) && ids(B) === ids(C) && A.roster().length === 5, '发车顺序一致，含 2 名电脑');
+  ok(
+    [A, B, C].every((n) => n.roster().every((p) => p.cfg.bike === (p.id === B.me ? 'nitro' : 'turbo'))),
+    '联机保留玩家选车，电脑使用房主的涡轮摩托车',
+  );
   let got = null;
   B.on('st', (d, f) => (got = [d, f]));
   A.send('st', [[A.me, [1, 2]]], true);

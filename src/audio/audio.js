@@ -121,6 +121,21 @@ export class Audio {
           d[p + i] += (Math.sin(i * 0.52) * 0.6 + (Math.random() * 2 - 1) * 0.5) * a * Math.exp(-i / 38);
       }
     });
+    // 排气脉冲与轮毂电机分开合成。整秒内闭合相位，循环时没有接缝。
+    const exhaust = mk(1, (d, L) => {
+      for (let i = 0; i < L; i++) {
+        const t = (i / L) * Math.PI * 2;
+        const phase = 48 * t + 0.11 * Math.sin(5 * t);
+        const pulse = Math.sin(phase) + 0.64 * Math.sin(2 * phase) + 0.33 * Math.sin(4 * phase);
+        d[i] = Math.tanh(pulse * 1.7) * (0.64 + 0.13 * Math.cos(phase * 0.5)) + 0.09 * (Math.random() - 0.5);
+      }
+    });
+    const hub = mk(1, (d, L) => {
+      for (let i = 0; i < L; i++) {
+        const phase = (i / L) * 2 * Math.PI * 172;
+        d[i] = 0.64 * Math.sin(phase) + 0.21 * Math.sin(phase * 3) + 0.08 * Math.sin(phase * 6);
+      }
+    });
     const loop = (buf, type, f, q, out = this.sfx, rate = 1) => {
       const s = c.createBufferSource();
       s.buffer = buf;
@@ -139,6 +154,9 @@ export class Audio {
     this.L = {
       wind: loop(this.pink, 'bandpass', 480, 0.5),
       gust: loop(this.pink, 'bandpass', 1500, 0.7),
+      exhaust: loop(exhaust, 'lowpass', 620, 0.65),
+      hub: loop(hub, 'lowpass', 1400, 0.6),
+      boost: loop(this.pink, 'bandpass', 2700, 1.4),
       tire: loop(this.pink, 'bandpass', 700, 0.5),
       crack: loop(this.crack, 'highpass', 500, 0.3),
       free: loop(this.tick, 'bandpass', 3100, 1.1),
@@ -531,7 +549,21 @@ export class Audio {
     this._set(L.tire, on * sat(v / 12) * q.g * 0.42 * demo, q.f * (0.6 + v * 0.045));
     this._set(L.crack, on * q.cr * sat(v / 9) * 0.8 * demo, 0, 0.5 + v * 0.11);
     const ped = s.cadence > 1.5 ? 1 : 0;
-    this._set(L.free, (!ped && v > 1.2 && !(s.crash > 0) ? 0.17 * sat(v / 6) : 0) * demo, 0, v * 0.115);
+    const powered = s.bike.motor,
+      ev = s.bikeKey === 'electric';
+    const throttle = (s.thr || 0) * on,
+      load = s.sprinting ? 1 : throttle * 0.66;
+    const rev = powered ? sat(v / s.bike.high) : 0;
+    const jet = s.bikeKey === 'nitro' && s.sprinting ? 1 : (s.pressure || 0) * 0.42;
+    this._set(
+      L.exhaust,
+      powered && !ev ? (0.036 + 0.085 * load) * demo * on : 0,
+      430 + 900 * load,
+      0.68 + 2.35 * rev + 0.38 * load,
+    );
+    this._set(L.hub, ev ? (0.016 + 0.036 * load) * sat(v / 4) * demo * on : 0, 820 + rev * 950, 0.43 + 2.1 * rev);
+    this._set(L.boost, jet * 0.49 * demo * on, 1450 + 1850 * jet);
+    this._set(L.free, (!powered && !ped && v > 1.2 && !(s.crash > 0) ? 0.17 * sat(v / 6) : 0) * demo, 0, v * 0.115);
     this._set(L.chain, ped * on * 0.05 * demo, 0, s.cadence * 0.09);
     this._set(L.brake, on * sat((s.braking - 0.25) * 1.4) * sat(v / 7) * 0.12 * demo, 1900 + v * 40);
     this._set(L.skid, on * sat((s.slip - 0.08) * 3) * 0.5 * demo * (q.cr > 0.5 ? 0.3 : 1), 820 + s.slip * 700);
@@ -585,6 +617,7 @@ export class Audio {
   /** 暂停 / 离开骑行时收掉连续声 */
   hush() {
     if (!this.ctx) return;
-    for (const k of ['wind', 'gust', 'tire', 'crack', 'free', 'chain', 'brake', 'skid', 'ink']) this._set(this.L[k], 0);
+    for (const k of ['wind', 'gust', 'exhaust', 'hub', 'boost', 'tire', 'crack', 'free', 'chain', 'brake', 'skid', 'ink'])
+      this._set(this.L[k], 0);
   }
 }

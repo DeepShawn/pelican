@@ -21,8 +21,8 @@ function race(w, riders, maxT = 420) {
     interact(riders, DT);
   }
 }
-const make = (w, level, k = 0) => {
-  const s = new Sim(w, { bike: 'road' });
+const make = (w, level, k = 0, bike = 'road') => {
+  const s = new Sim(w, { bike });
   s.brain = new Brain(s, { level, seed: 5 + k });
   return s;
 };
@@ -37,6 +37,17 @@ for (const id of ['coast-1', 'spring-2']) {
     return s;
   });
   const T = list.map((s) => s.fin);
+  if (id === 'coast-1') {
+    for (const bike of ['moto', 'electric', 'turbo', 'nitro']) {
+      const s = make(w, LEVELS[1], 0, bike);
+      race(w, [s]);
+      ok(
+        s.fin > 0 && s.fin < T[1] && s.stats.crash === 0,
+        `${s.bike.name}电脑骑手能安全完赛且快过同档自行车`,
+        `${s.fin.toFixed(1)} 秒，摔倒 ${s.stats.crash} 次`,
+      );
+    }
+  }
   ok(
     T.every(Boolean) && T.every((t, i) => !i || t < T[i - 1] - 3),
     `${def.name}：档位越高越快`,

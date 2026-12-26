@@ -2,7 +2,7 @@
   "name": "tour-de-pelican",
   "version": "1.0.0",
   "private": true,
-  "description": "环鹕赛 · Tour de Pelican — 鹈鹕骑自行车的 3D 网页游戏",
+  "description": "环鹕赛 · Tour de Pelican — 鹈鹕骑行的 3D 网页游戏",
   "type": "module",
   "scripts": {
     "build": "node build.mjs",

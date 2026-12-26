@@ -1,6 +1,7 @@
 // 房间逻辑：房主权威的大厅（名单、路线、规则），以及比赛期间的消息分发。
 import { WsTransport, P2PTransport, TabTransport, RoomTransport, artifactRoom } from './transport.js';
 import { NAMES } from '../game/ai.js';
+import { isMotor, validBike } from '../game/motors.js';
 import { clamp } from '../core/math.js';
 
 export const KINDS = {
@@ -38,7 +39,7 @@ const int = (v, a, b, d = a) => (Number.isFinite(+v) ? clamp(Math.round(+v), a, 
 export function cleanCfg(c = {}) {
   return {
     species: int(c.species, 0, 5),
-    bike: ['road', 'gravel', 'retro'].includes(c.bike) ? c.bike : 'road',
+    bike: validBike(c.bike),
     paint: int(c.paint, 0, 7),
     hat: int(c.hat, 0, 3),
     hatColor: int(c.hatColor, 0, 7),
@@ -294,7 +295,7 @@ export class Net {
         name: nm[i],
         cfg: cleanCfg({
           species: s,
-          bike: ['road', 'gravel', 'retro'][i % 3],
+          bike: isMotor(this.mine.cfg.bike) ? this.mine.cfg.bike : ['road', 'gravel', 'retro'][i % 3],
           paint: (i * 3 + 1) % 8,
           hat: 1 + (i % 3),
           hatColor: (i * 5 + 2) % 8,

@@ -27,7 +27,7 @@ export function info(def) {
     infos.set(k, {
       st: trackStats(t),
       lift: t.lift,
-      medals: (laps, downhill) => medalTimes(t, laps, downhill),
+      medals: (laps, downhill) => medalTimes(t, laps, downhill, store.me.bike),
       pf: profile(t, 200),
       g: Float64Array.from({ length: 200 }, (_, i) => t.roadGrade[Math.floor((i / 199) * (t.n - 1))]),
     });
@@ -376,7 +376,7 @@ export class UI {
         it('flag', '竞速', '对手赛、计时赛和速降专项赛', () => a.go('setup', { mode: 'race' })),
         it('people', '联机对抗', '凭房间码开赛，最多 8 人，道具随便扔', () => a.go('online')),
         it('pen', '绘制路线', '在地图上画一笔，马上就能骑上去', () => a.go('editor')),
-        it('garage', '车库', '换鹈鹕、换单车、换配色', () => a.go('garage')),
+        it('garage', '车库', '换载具、换鹈鹕、换配色', () => a.go('garage')),
       ),
       h(
         'div.corner',
@@ -474,10 +474,10 @@ export class UI {
         'div.help',
         h(
           'div.keys',
-          K('W / ↑', '踩踏板'),
+          K('W / ↑', '踩踏板或给油'),
           K('S / ↓', '刹车，停下后倒车'),
           K('A D / ← →', '转向，车会跟着侧倾'),
-          K('Shift', '站起来冲刺，消耗体力'),
+          K('Shift', '给油时按住，冲刺或启动载具加速'),
           K('空格', '起跳后按住滑翔，空中再按扑翼'),
           K('E', '使用道具'),
           K('X', '趴低身子，减小风阻'),
@@ -491,6 +491,9 @@ export class UI {
         ),
         h(
           'ul',
+          h('li', '在车库或出发前选择载具。手机自动给油，按住闪电键加速。'),
+          h('li', '电动车刹车回充，涡轮摩托车连续给油就能增压。氮气用完后等到补足 20% 可再喷射。'),
+          h('li', '动力车加速不影响扑翼体力。计时和速降按动力车型单独保存成绩。'),
           h('li', '贴近前车能减小风阻，体力也恢复得更快。'),
           h('li', '下坡时按 X 趴低，速度能多出一截。'),
           h('li', '过弯前刹车，弯中再踩。前轮锁死会侧滑。'),
@@ -554,6 +557,26 @@ export class UI {
         routeGuide(st),
       ]);
       const o = h('div.opts');
+      const boostHint = () => `${a.input.touch.active ? '闪电键' : 'Shift'} · ${BIKES[store.me.bike].action || '冲刺'}`;
+      const vehicle = row(
+        '载具',
+        h(
+          'select.vehicle',
+          {
+            'aria-label': '载具',
+            onchange: (e) => {
+              store.me.bike = e.target.value;
+              store.save('me');
+              a.restyle();
+              vehicle.querySelector('small').textContent = boostHint();
+              rec();
+            },
+          },
+          Object.entries(BIKES).map(([key, b]) => h('option', { value: key, selected: key === store.me.bike }, b.name)),
+        ),
+        boostHint(),
+      );
+      o.append(vehicle);
       const aiGuide = h('p.ai-guide', { 'aria-live': 'polite' }, LEVELS[L.level]?.hint);
       if (st.tube) {
         pf.before(
@@ -815,7 +838,9 @@ export class UI {
       sp.append(b);
     });
     paintN();
-    const bk = h('div.pick.bikes');
+    const bk = h('div.pick.bikes', { 'aria-label': '动力车', role: 'group' });
+    const cycles = h('div.pick.bikes', { 'aria-label': '自行车', role: 'group' });
+    const current = h('span.chosen', BIKES[m.bike].name);
     Object.entries(BIKES).forEach(([k, b]) => {
       const e = h(
         'button',
@@ -823,11 +848,12 @@ export class UI {
           type: 'button',
           'aria-pressed': k === m.bike,
           onclick: () => {
-            [...bk.children].forEach((x) => x.setAttribute('aria-pressed', x === e));
+            [...bk.children, ...cycles.children].forEach((x) => x.setAttribute('aria-pressed', x === e));
             ch('bike', k);
+            current.textContent = b.name;
           },
         },
-        h('b', b.name),
+        h('b', icon(b.motor ? k : 'bike', 22), b.name),
         h('small', b.desc),
         h(
           'dl',
@@ -839,7 +865,7 @@ export class UI {
           ].map(([t, q]) => h('div', h('dt', t), h('dd', { style: `--v:${b.stats[q] / 5}` }))),
         ),
       );
-      bk.append(e);
+      (b.motor ? bk : cycles).append(e);
     });
     const nm = h('input.tx', { type: 'text', maxLength: 12, placeholder: '给自己起个名字', 'aria-label': '名字' });
     nm.value = m.name;
@@ -858,17 +884,19 @@ export class UI {
       this.head('车库', () => a.go('home')),
       h(
         'div.body',
-        h('h3', '鹈鹕'),
-        sp,
-        nt,
-        h('h3', '单车'),
+        h('h3', '载具', current),
         bk,
+        h('h3', '自行车'),
+        cycles,
         h('h3', '涂装'),
         sw(
           PAINTS.map((p) => ({ name: p.name, bg: `linear-gradient(135deg,${css(p.a)} 0 62%,${css(p.b)} 62%)` })),
           m.paint,
           (i) => ch('paint', i, 1),
         ),
+        h('h3', '鹈鹕'),
+        sp,
+        nt,
         h('h3', '头部'),
         hats,
         sw(

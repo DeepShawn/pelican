@@ -1,5 +1,5 @@
 // 骑行物理、赛道生成、分享码
-import { loadSim, ok, done } from './lib.mjs';
+import { load, loadSim, ok, done } from './lib.mjs';
 
 const M = await loadSim();
 const { Sim, Track, TRACKS, BIOMES, defaultDef, encodeTrack, decodeTrack, strokeToPoints, randomTrack, CLEAR } = M;
@@ -48,6 +48,73 @@ console.log('骑行物理');
   const x0 = s.x;
   run(s, 10, { brake: 1 }, () => s.v > 0.3);
   ok(Math.abs(s.x - x0) < 35, '刹停距离合理', `${Math.abs(s.x - x0).toFixed(1)} m`);
+
+  const motor = (bike, v = 0) => {
+    const m = new Sim(w, { bike });
+    m.place(250, 0, v);
+    return m;
+  };
+  const gas = { throttle: 1 },
+    push = { ...gas, sprint: true };
+  const moto = motor('moto'),
+    ev = motor('electric'),
+    turbo = motor('turbo'),
+    nitro = motor('nitro');
+  for (const m of [moto, ev, turbo, nitro]) run(m, 2, gas);
+  ok(ev.v > moto.v && moto.v > turbo.v && moto.v > 8, '电动车起步快，涡轮摩托车需要先起压');
+  const turboStart = turbo.pressure;
+  run(moto, 9, gas);
+  run(turbo, 9, gas);
+  ok(turboStart < 0.6 && turbo.pressure > 0.98 && turbo.v > moto.v + 5, '持续给油建立涡压，直道能超过普通摩托车');
+  const coast = turbo.v;
+  run(turbo, 1, {});
+  ok(turbo.pressure < 0.02 && turbo.v < coast && turbo.v > coast * 0.8, '收油泄压，松油后仍有惯性');
+  const normalSpeed = moto.v;
+  run(moto, 3, push);
+  ok(
+    moto.v > normalSpeed + 2 && moto.sprinting && !moto.cadence && moto.stamina === 100,
+    '摩托车降挡提速，脚踏固定且不耗扑翼体力',
+  );
+  run(moto, 7, { ...push, brake: 1 });
+  ok(moto.v < 0.2 && !moto.sprinting, '刹车优先于给油和加速，摩托车可以完全刹停');
+  run(ev, 2, push);
+  const prev = ev.charge;
+  run(ev, 0.5, { brake: 1 });
+  ok(Math.abs(prev - 0.6) < 0.01 && ev.charge > prev + 0.09 && ev.stamina === 100, '电动车加速消耗电量，行驶时刹车回充');
+  run(nitro, 3.3, push);
+  ok(nitro.v > 29 && nitro.charge === 0 && !nitro.sprinting && nitro.depleted, '氮气喷射约 3.2 秒，用尽后停止加速');
+  run(nitro, 3.4, gas);
+  const refill = nitro.charge;
+  nitro.place(300, 0, 24);
+  run(nitro, 0.2, push);
+  ok(refill > 0.2 && refill < 0.3 && nitro.sprinting && nitro.charge < refill, '松开可补气再喷射，回到赛道不刷满氮气');
+  nitro.step(DT, { ...push, jump: true });
+  const airborneCharge = nitro.charge;
+  run(nitro, 0.2, push);
+  ok(nitro.air && !nitro.sprinting && nitro.charge === airborneCharge, '空中停止喷射，不扣除氮气');
+  ok(M.medalTimes(T, 1, false, 'moto')[0] < M.medalTimes(T, 1, false, 'road')[0], '机车和自行车采用各自的计时标准');
+  const straight = ['moto', 'electric', 'turbo', 'nitro'].map((bike) => {
+    const m = motor(bike);
+    run(m, 17, gas);
+    run(m, m.bike.duration || 8, push);
+    return kmh(m.v);
+  });
+  const [street, electric, charged, burst] = straight;
+  ok(
+    electric > 80 && electric < street && street < charged && charged < burst,
+    '平路巡航后加速，氮气冲刺的峰值高于涡轮持续加速',
+    straight.map((n) => Math.round(n)).join(' / ') + ' km/h',
+  );
+  const { store } = await load(`export {store} from './src/ui/store.js';`);
+  for (const mode of ['trial', 'downhill']) {
+    const key = (bike) => store.key(w.def, 1, mode, bike);
+    const old = store.key(w.def, 1) + (mode === 'downhill' ? '-dh' : '');
+    const keys = ['road', 'moto', 'electric', 'turbo', 'nitro'].map(key);
+    ok(
+      ['road', 'gravel', 'retro'].every((b) => key(b) === old) && new Set(keys).size === 5,
+      (mode === 'trial' ? '计时' : '速降') + '保留原自行车纪录，四种动力车型各有独立幽灵',
+    );
+  }
 
   s.place(300, 0, 8);
   const y0 = s.yaw;
