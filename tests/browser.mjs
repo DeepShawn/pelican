@@ -42,7 +42,8 @@ const screen = (p, s) =>
   p.waitForFunction((k) => window.__app && !__app.busy && (__app.state === k || document.body.dataset.screen === k), s, {
     timeout: 90000,
   });
-const freeze = (p) => p.evaluate(() => (__app.frame = () => {}));
+// 手动推进时同时停掉自动帧末的 input.flush()，避免浏览器在按下和物理步之间清除输入。
+const freeze = (p) => p.evaluate(() => (__app._tick = () => {}));
 const loaded = async (p, mode) => {
   await p.waitForFunction((m) => __app.session?.mode === m && !__app.busy, mode, { timeout: 90000 });
 };
@@ -255,9 +256,11 @@ async function race() {
   await p.keyboard.down('Space');
   await run(p, 1.45);
   await p.keyboard.up('Space');
+  const flight = await S(p, '({ air: s.air, flaps: s.flaps, tunnel: s.gi.tunnel, headroom: S.w.ceiling(s.x,s.z,s.gi) - s.y })');
   ok(
-    await S(p, 's.air && s.flaps >= 6 && s.gi.tunnel && s.y <= S.w.ceiling(s.x,s.z,s.gi)'),
+    flight.air && flight.flaps >= 6 && flight.tunnel && flight.headroom >= 0,
     '高刷新率下自动骑行可连拍，隧道拱顶限制高度',
+    `${flight.flaps} 拍，剩余净空 ${flight.headroom.toFixed(2)} m`,
   );
   await p.evaluate(() => {
     const s = __app.session.me.sim;
