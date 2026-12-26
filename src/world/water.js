@@ -1,5 +1,6 @@
 // 水面：跟随相机的同心圆网格，深度取自地形高度图（浅水透亮、岸线泡沫），反射取自天空 LUT 与云层全景。
 import * as THREE from 'three';
+import { seaLight, seaCeiling } from './underwater.js';
 import { G } from '../gfx/shared.js';
 import { HALF } from './biomes.js';
 import { heightGLSL } from './terrain.js';
@@ -60,6 +61,8 @@ export class Water {
       vec3 gerst( vec2 p, vec2 d, float L, float A, float sp, inout vec3 n ) { float k = 6.2831853 / L, ph = k * dot( d, p ) - sqrt( 9.8 * k ) * uTime * sp; float c = cos( ph ), s = sin( ph ); n.xz -= d * k * A * c; n.y -= 0.0; return vec3( d.x * A * 0.7 * -s, A * s, d.y * A * 0.7 * -s ); }`;
     this.mat = new THREE.ShaderMaterial({
       uniforms: this.uni,
+      side: terrain.hasTunnel ? THREE.DoubleSide : THREE.FrontSide,
+      forceSinglePass: true,
       transparent: true,
       depthWrite: true,
       vertexShader: `#include <common>\n${common}\nvarying vec3 vWP; varying vec3 vN; varying float vFade;
@@ -69,6 +72,7 @@ export class Water {
       fragmentShader: `#include <common>\n${common}\nvarying vec3 vWP; varying vec3 vN; varying float vFade; uniform sampler2D uWN, uCloudTex, tRefl; uniform float uCloudRot, uRefl; uniform mat4 uReflM; uniform vec3 uShal, uDeep, uAmb;
         uniform sampler2D uCtl;
         uniform vec4 uWake;
+        ${terrain.hasTunnel ? seaLight : ''}
         vec3 wn( vec2 uv ) { vec2 a = texture2D( uWN, uv ).xy * 2.0 - 1.0; return vec3( a.x, 0.0, a.y ); }
         vec3 skyRefl( vec3 d, float blur ) { d.y = abs( d.y ) + 0.004; d = normalize( d ); vec3 c = texture2D( uSkyTex, skyUV( d ) ).rgb; float el = asin( clamp( d.y, 0.0, 1.0 ) ) * 0.63661977; vec4 cl = texture2D( uCloudTex, vec2( atan( d.z, d.x ) * 0.15915494 + 0.5 + uCloudRot, sqrt( el ) ) ); return c * cl.a + cl.rgb; }
         void main() {
@@ -79,6 +83,7 @@ export class Water {
           n += wn( vWP.xz / 131.0 + wd * t * 0.004 ) * 0.35; float flatK = 1.0 / ( 1.0 + dist * 0.0035 ); float str = ( 0.10 + 0.17 * uW.y ) * calm * ( 0.75 + 0.35 * uWind.z );
           float gust = texture2D( uNoiseTex, vWP.xz * 0.0021 + wd * t * 0.004 ).r; str *= 0.55 + 0.9 * gust;
           vec3 N = normalize( vec3( vN.x, 1.0, vN.z ) + n * str * mix( 0.32, 1.0, flatK ) );
+          ${terrain.hasTunnel ? seaCeiling : ''}
           float nv = max( dot( N, V ), 0.0 ); float F = 0.02 + 0.98 * pow( 1.0 - nv, 5.0 ); F = mix( F, 0.02 + 0.55 * pow( 1.0 - nv, 3.6 ), 1.0 - flatK ); 
           vec3 R = reflect( -V, normalize( mix( N, vec3( 0.0, 1.0, 0.0 ), 0.12 ) ) ); vec3 refl = skyRefl( R, 0.0 );
           if ( uRefl > 0.0 ) { vec4 rc = uReflM * vec4( vWP + vec3( N.x, 0.0, N.z ) * min( dist * 0.10, 7.0 ) , 1.0 ); vec2 ru = rc.xy / rc.w; vec4 rt = texture2D( tRefl, ru ); refl = mix( refl, rt.rgb, rt.a * uRefl ); }

@@ -1,6 +1,7 @@
 // 地形：CPU 生成高度图并按赛道开挖 / 填筑，GPU 用几何裁剪图（clipmap）渲染，近处 0.5 m 网格，一直画到 8 km 外。
 import * as THREE from 'three';
 import { clamp, lerp, sat, smooth, hypot2 } from '../core/math.js';
+import { seaLight, seabedFog } from './underwater.js';
 import { patch, G } from '../gfx/shared.js';
 import { fsMaterial, fsRender } from '../gfx/fsq.js';
 import { HALF, FAR_HALF } from './biomes.js';
@@ -62,6 +63,7 @@ export class Terrain {
   }
 
   async build(track, tick) {
+    this.hasTunnel = !!track?.tunnel;
     // 粗网格求值，再双三次插值到 2 m
     const C = N / 2 + 4,
       base = new Float32Array(C * C),
@@ -404,12 +406,13 @@ export class Terrain {
       { vec2 gp = position.xz; float sp = modelMatrix[ 0 ][ 0 ]; vec2 org = modelMatrix[ 3 ].xz, w = org + gp * sp; float e = max( abs( w.x - cameraPosition.x ), abs( w.y - cameraPosition.z ) ) / ( sp * ${half}.0 ); float mo = clamp( ( e - 0.70 ) / 0.20, 0.0, 1.0 ); w -= mod( gp, 2.0 ) * sp * mo; float y = terrainH( w );
         float ed = max( abs( gp.x ), abs( gp.y ) ); if ( sp > ${(q.terrainStep * 1.5).toFixed(2)} && ed < ${(half * 0.5).toFixed(1)} ) y -= sp * 0.18; transformed = vec3( ( w.x - org.x ) / sp, y, ( w.y - org.y ) / sp ); }`;
     this.mat = patch(new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 }), {
-      key: 'terrain' + JSON.stringify([L, b.strata, q.terrainDetail]),
+      key: 'terrain' + JSON.stringify([L, b.strata, q.terrainDetail, this.hasTunnel]),
       uniforms: uni,
       vHead,
       vNormal: 'objectNormal = vec3( 0.0, 1.0, 0.0 );',
       vBegin,
       fHead: /* glsl */ `
+        ${this.hasTunnel ? seaLight : ''}
         ${farGridGLSL}
         precision highp sampler2DArray; uniform sampler2DArray uAlb, uNrm; uniform sampler2D uHN, uHFN, uCtl; uniform vec3 uTG, uTD, uTR, uTS, uForest; uniform vec4 uPar; uniform float uForestK;
         vec3 gTN; float gTR, gTA;
@@ -462,6 +465,14 @@ export class Terrain {
         // 水边湿润
         float wet = max( smoothstep( 0.55, 0.05, wp.y ) * step( -40.0, uPar.x - 1000.0 * step( uPar.x, -5.0 ) ), uWet * 0.75 ); c *= mix( 1.0, 0.52, wet ); gTR = mix( gTR, 0.38, wet * 0.8 );
         float det = 1.0 - smoothstep( 90.0, 420.0, dist ); gTN = normalize( Nw + nn * ( 0.35 + 0.75 * det ) ); diffuseColor.rgb = c * mix( 1.0, gTA, 0.65 );`,
+      fEnd: this.hasTunnel
+        ? /* glsl */ `
+        if (wp.y < 0. && cameraPosition.y < 4.) {
+          vec3 light = vec3(0.26,0.72,0.78) * (0.73 + 1.25 * caustic(wp));
+          outgoingLight *= mix(light,vec3(1.),smoothstep(1.,4.,cameraPosition.y));
+        }`
+        : '',
+      raw: this.hasTunnel ? seabedFog : null,
       fRough: 'roughnessFactor = gTR;',
       fNormal: 'normal = normalize( ( viewMatrix * vec4( gTN, 0.0 ) ).xyz );',
       fLight: /* glsl */ `{ float amb = texture2D( uShadeTex, wp.xz * uShadeXf.x + uShadeXf.y ).b; amb = mix( 1.0, amb, nearK ); reflectedLight.indirectDiffuse *= amb * mix( 1.0, gTA, 0.6 ); reflectedLight.indirectSpecular *= amb * gTA; }`,

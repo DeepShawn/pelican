@@ -1211,7 +1211,7 @@ export class Props {
                 bx(0.05, 0.05, 2.4, -0.75, 0.55, 0.3, 0xc9a474, [0, 0.8, 0], -0.5),
               ]),
             ];
-    const pm2 = propMaterial({ side: THREE.DoubleSide });
+    const pm2 = propMaterial({ side: THREE.DoubleSide, submerged: !!t.tunnel });
     this.disp.push(pm2);
     kinds.forEach((g) => this.disp.push(g));
     L.forEach((b) => {
