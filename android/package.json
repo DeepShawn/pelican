@@ -1,0 +1,8 @@
+{
+  "name": "pelican-native-assets",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@napi-rs/canvas": "0.1.80"
+  }
+}
