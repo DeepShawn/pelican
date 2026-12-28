@@ -1,3 +1,4 @@
+import { platform } from '../core/platform.js';
 // 房间逻辑：房主权威的大厅（名单、路线、规则），以及比赛期间的消息分发。
 import { WsTransport, P2PTransport, TabTransport, RoomTransport, artifactRoom } from './transport.js';
 import { NAMES } from '../game/ai.js';
@@ -27,10 +28,11 @@ export async function available() {
     inArtifact ? null : WsTransport.probe(),
     inArtifact ? Promise.race([artifactRoom(), new Promise((r) => setTimeout(r, 8000, null))]) : null,
   ]);
-  if (ws) L.push('ws');
+  if (ws && !platform) L.push('ws');
   if (room) L.push('room');
   if (!inArtifact && globalThis.RTCPeerConnection) L.push('p2p');
-  if (globalThis.BroadcastChannel) L.push('tab');
+  if (ws && platform) L.push('ws');
+  if (!platform && globalThis.BroadcastChannel) L.push('tab');
   return L;
 }
 

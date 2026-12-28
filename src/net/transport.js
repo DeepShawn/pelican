@@ -1,3 +1,4 @@
+import { platform } from '../core/platform.js';
 // 联机通道。四种实现对外接口一致：
 //   id            本机在房间里的编号
 //   host          是否房主（建房者；房主离开后由最早加入者接任，P2P 除外）
@@ -72,6 +73,7 @@ export class WsTransport extends Base {
   }
   /** 当前页面是否由自带服务器提供 */
   static async probe() {
+    if (platform) return platform.lan;
     const u = WsTransport.url();
     if (!u) return false;
     try {
@@ -84,7 +86,9 @@ export class WsTransport extends Base {
   open(code, create) {
     return timeout(
       new Promise((res, rej) => {
-        const ws = (this.ws = new WebSocket(`${WsTransport.url()}?room=${encodeURIComponent(code)}${create ? '&create=1' : ''}`));
+        const ws = (this.ws = platform
+          ? platform.socket(code, create)
+          : new WebSocket(`${WsTransport.url()}?room=${encodeURIComponent(code)}${create ? '&create=1' : ''}`));
         let ok = false;
         ws.onmessage = (e) => {
           let m;

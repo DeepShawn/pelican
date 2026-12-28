@@ -196,6 +196,7 @@ final class Overlay extends View {
 
   void home() {
     panel(430);
+    button("返回完整版", w - 162, 22, 138, 44, GLASS, WHITE, activity::finish);
     mark(46, 49);
     text("TOUR  DE  PELICAN", 88, 55, 18, TEAL, digits, Paint.Align.LEFT, 0);
     can.save();
@@ -394,7 +395,7 @@ final class Overlay extends View {
     }
     small("左侧滑动转向，右侧长按加速或刹车。", 32, 430, 18, DUSK);
     small("点击翅膀起跳，空中再按住可连续扑翼。", 32, 463, 18, DUSK);
-    small("Android   ·   1.0.0    /    单机版", 32, 513, 16, MUTED);
+    small("Android   ·   2.0.0    /    经典骑行", 32, 513, 16, MUTED);
   }
 
   void album() {

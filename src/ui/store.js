@@ -1,3 +1,4 @@
+import { platform } from '../core/platform.js';
 // 本地存档：设置、外观、我的路线、计时纪录、明信片。localStorage 不可用时退回内存。
 import { encodeTrack, decodeTrack } from '../world/track.js';
 import { isMotor, validBike } from '../game/motors.js';
@@ -5,7 +6,7 @@ const mem = {};
 const K = 'tour-de-pelican:';
 const get = (k, d) => {
   try {
-    const s = localStorage.getItem(K + k);
+    const s = platform ? platform.read(k) : localStorage.getItem(K + k);
     return s ? JSON.parse(s) : (mem[k] ?? d);
   } catch {
     return mem[k] ?? d;
@@ -14,6 +15,7 @@ const get = (k, d) => {
 const put = (k, v) => {
   mem[k] = v;
   try {
+    if (platform) return platform.save(k, JSON.stringify(v));
     localStorage.setItem(K + k, JSON.stringify(v));
     return true;
   } catch {
@@ -90,7 +92,8 @@ export const store = {
       const k = L.pop();
       delete mem[`g:${k}`];
       try {
-        localStorage.removeItem(`${K}g:${k}`);
+        if (platform) platform.remove('g:' + k);
+        else localStorage.removeItem(`${K}g:${k}`);
       } catch {
         /* 忽略 */
       }

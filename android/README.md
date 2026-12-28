@@ -1,50 +1,55 @@
-# 环鹕赛 · Android 单机版
+# 环鹕赛 · Android 2.0
 
-[下载安装包](https://deepshawn.github.io/pelican/downloads/android-v1.0.0/Tour-de-Pelican-1.0.0.apk) · [版本记录和校验文件](https://github.com/DeepShawn/pelican/releases/tag/android-v1.0.0)
+[下载 APK](https://deepshawn.github.io/pelican/downloads/android-v2.0.0/Tour-de-Pelican-2.0.0.apk) · [SHA-256 校验文件](https://deepshawn.github.io/pelican/downloads/android-v2.0.0/SHA256SUMS.txt) · [版本记录](https://github.com/DeepShawn/pelican/releases/tag/android-v2.0.0)
 
-支持 Android 8.0 及以上、OpenGL ES 3.0，横屏游玩。包名为 `io.github.deepshawn.pelican`。APK 内置单机所需的数据，不需要联网或申请存储权限。下载后用系统安装程序打开。请使用项目官网的下载链接，可用 [SHA256SUMS.txt](https://deepshawn.github.io/pelican/downloads/android-v1.0.0/SHA256SUMS.txt) 校验文件。
+在 Android 8.0 及以上设备上直接打开安装包。已安装 1.0 的玩家可覆盖升级，请保留旧版数据。包名为 `io.github.deepshawn.pelican`。完整版需要新版 Android System WebView、WebGL 2 和硬件加速。WebView 低于 84 时无法运行新版 3D 引擎。建议通过系统应用商店更新到设备支持的最新版本。首次启动、生成路线、单机比赛均可离线完成。
 
-| 首页 | 双岛回廊 · 氮气加速摩托车 |
+如果系统提示无法启动 3D 画面，可更新 WebView 后重试或点“经典骑行”玩原生单机版。运行时画面中断可用当前画质重试。只有手动选择“自动画质”才会重置画质偏好。
+
+| 首页与氮气加速摩托车 | 手绘编辑器与落差设置 |
 | --- | --- |
-| ![模拟器里的原生首页](../docs/android-home.png) | ![模拟器里的骑行视角](../docs/android-ride.png) |
+| ![完整版的骑行首页](../docs/android-full-home.jpg) | ![20 公里路线与 100000 米自定义落差](../docs/android-full-editor.jpg) |
 
-## 开始骑行
+上图使用安装包内置的游戏内容，在模拟手机视口的 Chromium 中截取。
 
-- **选车**　首页进入车库，左右拖动右侧的模型可旋转预览。有 4 款动力车和 3 款自行车，可切换 6 种鹈鹕、8 种涂装。
-- **选路线**　点击首页路线名，选择 14 条内置路线之一。双岛回廊和鹈鹕环线可开启水下隧道。速降模式提供金野飞驰和雪线坠海。
-- **操作**　默认自动给油，左侧滑动转向，右侧长按加速或刹车。轻点扑翼键起跳，空中再次按住可连续扑翼。设置里可以切换手动给油。
-- **比赛**　休闲模式可自由骑行，竞速模式与 3 名电脑骑手同场，计时和速降模式按路线、车型记录个人最佳时间。右上角可切换跟随视角、自动骑行或回正。
-- **明信片**　每条路线设有 5 个取景点。到达时自动拍照，重访同一取景点会替换旧照片。可以在设置中关闭拍照提示。
+## 画面和玩法
 
-当前版本采用原生转向辅助和独立渲染，画面与操控和网页版本有所区别。联机、路线编辑与分享、手绘及自定义落差、道具对战和幽灵回放仍在[网页版](https://deepshawn.github.io/pelican/)提供。两个版本不互通存档。清除应用数据或卸载会移除本机存档。
+默认进入完整版。Android 原生界面负责应用生命周期、返回键、存档、剪贴板、照片导出和局域网连接。3D 画面与游戏界面由系统 WebView 在本机运行，游戏、字体和着色器随 APK 一起安装。完整版与[网页端](https://deepshawn.github.io/pelican/)使用同一份引擎源码、画质预设、地形生成、骑行物理和联机协议。
 
-## 实现与构建
+- **画质**　设置中可选自动、流畅、均衡、精致、极致。与网页版一样，自动模式会按设备能力调整分辨率。对比两端画面时请用相同的手动画质、时间和天气。实际帧率受设备影响。
+- **路线**　首页点“绘制路线”，用手指画线，在海拔图拖动调坡。也可以输入自定义落差和 0.22 至 20 公里的水平里程，点“生成”。生成会替换线形，可以撤销。落差超过常规范围时，按完整高度计算坡度与重力，显示时会压缩超陡地形。坡面实际距离可能大于 20 公里。
+- **比赛**　支持休闲、对手赛、计时、速降专项赛和联机。可使用 7 款载具、14 条内置路线、8 种地貌、道具对战、计时幽灵、拍照和明信片。双岛回廊与鹈鹕环线可切换水下隧道。
+- **分享**　在编辑器复制分享链接。浏览器可直接打开，游戏里可以在选路线时粘贴链接或分享码。两端的本地存档独立。
+- **升级**　沿用 1.0 的车辆、鹈鹕、配色、所选路线、时段、隧道与提示偏好。旧成绩和照片可以在相册的“1.0 骑行档案”查看。两版物理和计时规则不同，成绩单独保存。卸载或清除应用数据会删除本地存档。
+- **经典骑行**　在首页的设置中选择“经典骑行”可打开保留的 Java 和 OpenGL ES 3.0 原生单机版。旧系统缺少 WebGL 2 时也可以从启动提示中打开。这个兼容模式保留 1.0 的画面和玩法，仅支持内置路线。右上角“返回完整版”可切回。
 
-运行时使用 Android Activity、Canvas、GLSurfaceView、OpenGL ES 3.0 和 AudioTrack。构建时由 `export.mjs` 读取仓库中的模型、骨骼动画、车辆参数、赛道和地形生成器。安装包内只有 Android 字节码、资源、二进制模型和着色器，不包含 WebView、HTML 或 JavaScript 引擎。
+## 与朋友同场
 
-使用 Linux、Node.js 22、JDK 17 或 21、Android SDK Platform 35、Build Tools 35.0.0、zip、curl。设置 `ANDROID_HOME`。在仓库根目录执行以下命令。
+**互联网直连**　双方选择“联机对抗 → 互联网直连”。一人新建房间，其他人输入房间码。房主可选自绘路线、圈数、道具和电脑对手，最多 8 名骑手。跨网络需要能连接 PeerJS 公共信令服务，连接质量取决于网络和防火墙。
+
+**同一局域网**　在受信任的局域网电脑上运行仓库中的 `node server.mjs`。安卓玩家在“联机对抗 → 本机服务器”输入电脑的局域网 IPv4 地址和端口，例如 `192.168.1.8:8080`。电脑玩家用浏览器打开该服务器显示的网址。所有人选择同一种联机方式再输入房间码。此通道使用明文 WebSocket，只接受私有 IPv4 地址。单机游玩不需要启动服务器。
+
+## 构建与验证
+
+使用 Linux、Node.js 22 或更新版本、JDK 17 或 21、Android SDK Platform 35、Build Tools 35.0.0、zip、unzip 和 curl。设置 `ANDROID_HOME`。发布证书和密码文件须在仓库外保管。后续更新要沿用签名和包名，并递增 `versionCode`。
 
 ```sh
 npm ci
+npm run build
 cd android
 npm ci
-node export.mjs
-./test.sh
-```
-
-测试脚本首次运行会下载并校验 JVM 用的 org.json。它验证每帧的头部和下颌姿态，覆盖 7 款载具和 16 份路线数据组成的 112 次模拟完赛，并检查刹车、动力和扑翼。
-
-### 发布包
-
-签名文件和密码文件必须在仓库之外保管。已安装用户更新需要沿用发布密钥、保持包名并提高 AndroidManifest.xml 中的 versionCode。更新版本号时也要同步修改安装包文件名和设置页的版本文字。
-
-```sh
 export PELICAN_KEYSTORE=/private/path/release.p12
 export PELICAN_PASSWORD_FILE=/private/path/password
 export PELICAN_ALIAS=pelican
 ./build.sh
-adb install -r build/Tour-de-Pelican-1.0.0.apk
+./test.sh
+./test-parity/run.sh
+# 在提供 Playwright 和 Chromium 的环境中运行
+node test-parity/engine.mjs --p2p
+adb install -r build/Tour-de-Pelican-2.0.0.apk
 adb shell am start -W -n io.github.deepshawn.pelican/.RideActivity
 ```
 
-`build.sh` 自动导出资源、编译 Java、生成 DEX、打包、对齐并验证签名。仅修改 Java 或着色器时，可用 `./build.sh --reuse-assets` 复用之前导出的模型和地图。
+`build.sh` 校验构建依赖，从 `src/main.js` 打包完整版。构建时替换 `src/core/platform.js`，接入 `android/platform.js`。原生宿主只允许内置页面调用受限接口，局域网请求单独走 Java 客户端。经典版由 `export.mjs` 生成模型和赛道数据，仅修改宿主或完整版时可用 `./build.sh --reuse-assets` 复用这些数据。
+
+仓库根目录的 `npm test` 覆盖共享引擎。在本机有私有 IPv4 接口时，执行 `PELICAN_TEST_LAN_IP=本机地址 ./test-parity/run.sh` 可验证两位局域网客户端的收发与房主交接。移动端测试读取签名包的游戏内容，模拟系统接口。WebRTC 测试用本地信令交换连接信息，不使用公共服务器。

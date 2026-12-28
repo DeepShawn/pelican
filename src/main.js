@@ -1,3 +1,4 @@
+import { platform } from './core/platform.js';
 // 入口：渲染器、状态切换、主循环、自适应分辨率。
 import * as THREE from 'three';
 import { TexGen } from './gfx/texgen.js';
@@ -446,6 +447,7 @@ class App {
   }
   /** 保存文件：普通网页直接下载，Artifact 里走下载能力 */
   async download(url, name) {
+    if (platform) return platform.download(url, name);
     if (globalThis.claude?.use) {
       try {
         const d = await globalThis.claude.use('downloads');
@@ -604,6 +606,7 @@ class App {
     this.audio.mute(this.muted);
   }
   fullscreen() {
+    if (platform) return platform.fullscreen();
     const d = document;
     try {
       if (d.fullscreenElement) d.exitFullscreen();
@@ -862,6 +865,7 @@ const boot = (k) => {
   if (e) e.style.transform = `scaleX(${k})`;
 };
 function fatal(t, s) {
+  if (platform) return platform.graphicsError();
   document.getElementById('boot')?.remove();
   document.body.append(
     h('div.fatal', h('b', t), h('p', s), h('button.btn.pri', { type: 'button', onclick: () => location.reload() }, '刷新页面')),
@@ -874,10 +878,12 @@ const ok = (() => {
     return false;
   }
 })();
-if (!ok) fatal('这个浏览器打不开 3D 画面', '需要 WebGL 2。请换用新版 Chrome、Edge、Safari 或 Firefox，并确认没有关闭硬件加速。');
+if (!ok || (platform && (!globalThis.WeakRef || !globalThis.FinalizationRegistry)))
+  fatal('这个浏览器打不开 3D 画面', '需要 WebGL 2。请换用新版 Chrome、Edge、Safari 或 Firefox，并确认没有关闭硬件加速。');
 else {
   const app = new App();
   globalThis.__app = app;
+  platform?.attach(app);
   app.codec = { encodeTrack, decodeTrack };
   app.tracks = TRACKS;
   app.boot().catch((e) => {
