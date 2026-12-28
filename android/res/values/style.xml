@@ -1,0 +1,9 @@
+<resources>
+    <style name="RideTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowBackground">#123744</item>
+        <item name="android:colorAccent">#FFB21A</item>
+        <item name="android:navigationBarColor">#000000</item>
+    </style>
+    <color name="sea">#11657C</color>
+</resources>
