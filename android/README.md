@@ -2,7 +2,9 @@
 
 [下载 APK](https://deepshawn.github.io/pelican/downloads/android-v2.0.0/Tour-de-Pelican-2.0.0.apk) · [SHA-256 校验文件](https://deepshawn.github.io/pelican/downloads/android-v2.0.0/SHA256SUMS.txt) · [版本记录](https://github.com/DeepShawn/pelican/releases/tag/android-v2.0.0)
 
-在 Android 8.0 及以上设备上直接打开安装包。已安装 1.0 的玩家可覆盖升级，请保留旧版数据。包名为 `io.github.deepshawn.pelican`。完整版需要支持 WebGL 2 的新版 Android System WebView 和硬件加速。首次启动、生成路线、单机比赛均可离线完成。
+在 Android 8.0 及以上设备上直接打开安装包。已安装 1.0 的玩家可覆盖升级，请保留旧版数据。包名为 `io.github.deepshawn.pelican`。完整版需要新版 Android System WebView、WebGL 2 和硬件加速。WebView 低于 84 时无法运行新版 3D 引擎。建议通过系统应用商店更新到设备支持的最新版本。首次启动、生成路线、单机比赛均可离线完成。
+
+如果系统提示无法启动 3D 画面，可更新 WebView 后重试或点“经典骑行”玩原生单机版。运行时画面中断可用当前画质重试。只有手动选择“自动画质”才会重置画质偏好。
 
 | 首页与氮气加速摩托车 | 手绘编辑器与落差设置 |
 | --- | --- |

@@ -14,6 +14,7 @@ fi
 mkdir -p "$OUT/assets/licenses"
 cp shaders/* "$OUT/assets/"
 (cd ..; node build.mjs --android)
+cp node_modules/core-js/LICENSE "$OUT/assets/licenses/core-js.txt"
 cp licenses/*.txt ../licenses/OFL.txt "$OUT/assets/licenses/"
 for lib in three peerjs peerjs-js-binarypack eventemitter3 sdp webrtc-adapter @msgpack/msgpack; do
   cp ../node_modules/"$lib"/LICENSE* "$OUT/assets/licenses/${lib##*/}.txt"

@@ -154,18 +154,24 @@ public final class RideActivity extends Activity {
           public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail detail) {
             if (game == v) {
               dispose();
+              if (warned || isFinishing() || isDestroyed()) return true;
+              warned = true;
               new AlertDialog.Builder(RideActivity.this)
                   .setTitle("游戏画面已中断")
-                  .setMessage("系统已回收渲染进程。可以保留当前画质重试，或选择自动画质。已保存的路线和记录会保留。")
-                  .setPositiveButton("重试", (d, w) -> startGame())
+                  .setMessage(
+                      (detail.didCrash()
+                              ? "系统 WebView 渲染异常，建议更新 Android System WebView。"
+                              : "系统已回收渲染进程。")
+                          + "已保存的路线和记录会保留。重试会沿用当前画质。")
+                  .setPositiveButton("重试", (d, w) -> recreate())
                   .setNeutralButton(
                       "自动画质",
                       (d, w) -> {
                         AndroidHost.resetQuality(RideActivity.this);
-                        startGame();
+                        recreate();
                       })
-                  .setNegativeButton("退出", (d, w) -> finish())
-                  .setCancelable(false)
+                  .setNegativeButton("经典骑行", (d, w) -> classic())
+                  .setOnCancelListener(d -> finish())
                   .show();
             }
             return true;
@@ -208,7 +214,7 @@ public final class RideActivity extends Activity {
           warned = true;
           new AlertDialog.Builder(this)
               .setTitle("无法启动 3D 画面")
-              .setMessage("请更新 Android System WebView 并确认设备支持 WebGL 2 和硬件加速。")
+              .setMessage("请更新 Android System WebView 并确认设备支持 WebGL 2 和硬件加速。也可先进入原生单机版。")
               .setNeutralButton("经典骑行", (d, w) -> classic())
               .setPositiveButton("重试", (d, w) -> recreate())
               .setNegativeButton("退出", (d, w) -> finish())

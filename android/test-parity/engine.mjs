@@ -57,6 +57,9 @@ try {
       : r.abort(),
   );
   await page.addInitScript(() => {
+    // Simulate supported WebViews that predate these methods.
+    delete Object.hasOwn;
+    delete Array.prototype.at;
     globalThis.PelicanAndroid = {
       previous: () =>
         JSON.stringify({
@@ -75,7 +78,8 @@ try {
       },
       remove: (k) => localStorage.removeItem(k),
       graphicsError: () => {
-        throw Error('WebGL 2 missing');
+        if (!globalThis.FinalizationRegistry) window.compatPrompt = true;
+        else throw Error('WebGL 2 missing');
       },
       copy: (s) => (window.copied = s),
       archive: () => (window.archived = true),
@@ -154,6 +158,12 @@ try {
   assert.ok(await page.evaluate(() => __app.download('data:image/jpeg;base64,/9j/2Q==', 'test.jpg')));
   console.log('PASS LAN and P2P controls, legacy archive, export');
   if (pairing) await pairing.pair(browser, page);
+  await page.addInitScript(() => {
+    delete globalThis.FinalizationRegistry;
+  });
+  await page.reload({ waitUntil: 'load' });
+  assert.ok(await page.evaluate(() => window.compatPrompt && !window.__app));
+  console.log('PASS unsupported WebView receives native recovery prompt');
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();
