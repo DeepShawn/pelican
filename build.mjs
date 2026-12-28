@@ -1,13 +1,28 @@
 // 打包：把 JS / CSS / 字体全部内联成一个 index.html，双击即可运行。
+import { join } from 'node:path';
 import * as esbuild from 'esbuild';
 import { readFileSync, writeFileSync, existsSync } from 'fs';
 
+const android = process.argv.includes('--android');
+const target = android ? 'android/build/assets/index.html' : 'index.html';
 const watch = process.argv.includes('--watch');
 const debug = watch || process.argv.includes('--debug');
 
 async function build() {
   const t = Date.now();
   const r = await esbuild.build({
+    plugins: android
+      ? [
+          {
+            name: 'android-platform',
+            setup(build) {
+              build.onResolve({ filter: /\/core\/platform\.js$/ }, () => ({
+                path: join(import.meta.dirname, 'android/platform.js'),
+              }));
+            },
+          },
+        ]
+      : [],
     entryPoints: ['src/main.js'],
     bundle: true,
     write: false,
@@ -27,8 +42,8 @@ async function build() {
   const html = readFileSync('src/index.template.html', 'utf8')
     .replace('/*__CSS__*/', () => fonts + css)
     .replace('/*__JS__*/', () => js);
-  writeFileSync('index.html', html);
-  console.log(`index.html ${(html.length / 1024).toFixed(0)} KB, ${Date.now() - t} ms`);
+  writeFileSync(target, html);
+  console.log(`${target} ${(html.length / 1024).toFixed(0)} KB, ${Date.now() - t} ms`);
 }
 await build();
 if (watch) {

@@ -1,3 +1,4 @@
+import { platform } from '../core/platform.js';
 // 菜单各页：首页、选路线、车库、联机大厅、结算、暂停、设置、拍照、相册、载入。
 import { h, add, clear, icon, seg, step, toggle, slider, row } from './dom.js';
 import { thumb, profile, gradeColor, fit, strokeRoute, startMark, reliefWindow } from './map.js';
@@ -333,7 +334,8 @@ export class UI {
   }
   async copy(t, msg) {
     try {
-      await navigator.clipboard.writeText(t);
+      if (platform) platform.copy(t);
+      else await navigator.clipboard.writeText(t);
       this.toast(msg);
     } catch {
       const i = h('textarea', { rows: 4, readOnly: true, 'aria-label': '内容' });
@@ -528,10 +530,12 @@ export class UI {
       a.audio.ui(0);
     };
     const opt = { laps: cur.def.closed ? cur.def.laps : 1, tod: cur.def.tod, weather: cur.def.weather, tunnel: !!cur.def.tunnel };
+    platform?.restoreOptions(cur.id, opt);
     const side = h('div.detail');
     const go = () => {
       const def = { ...cur.def, ...opt };
       L.track = cur.id;
+      platform?.saveOptions(cur.id, opt);
       store.save('last');
       a.audio.ui(1);
       if (!race) a.ride({ mode: 'free', def });
@@ -782,7 +786,10 @@ export class UI {
   share(def) {
     const code = encodeTrack(def),
       web = /^https?:$/.test(location.protocol) && !globalThis.claude?.use;
-    this.copy(web ? `${location.origin}${location.pathname}#t=${code}` : code, web ? '分享链接已复制' : '分享码已复制');
+    this.copy(
+      web ? `${platform?.shareURL ?? location.origin + location.pathname}#t=${code}` : code,
+      web ? '分享链接已复制' : '分享码已复制',
+    );
   }
 
   // ---------- 车库 ----------
@@ -1015,6 +1022,7 @@ export class UI {
     }
     kind = L.includes(o.kind) ? o.kind : L[0];
     const w = h('div.pick.way');
+    const relay = platform?.relayField(kind);
     L.forEach((k) => {
       const b = h(
         'button',
@@ -1023,6 +1031,7 @@ export class UI {
           'aria-pressed': k === kind,
           onclick: () => {
             kind = k;
+            if (relay) relay.hidden = k !== 'ws';
             [...w.children].forEach((x) => x.setAttribute('aria-pressed', x === b));
           },
         },
@@ -1032,6 +1041,7 @@ export class UI {
       w.append(b);
     });
     ways.append(w);
+    if (relay) ways.append(relay);
     if (o.code) join();
   }
   lobby(net) {
@@ -1110,7 +1120,10 @@ export class UI {
                   {
                     type: 'button',
                     onclick: () =>
-                      this.copy(`${location.origin}${location.pathname}#join=${net.code}.${net.kind}`, '邀请链接已复制'),
+                      this.copy(
+                        platform?.invitation(net) ?? `${location.origin}${location.pathname}#join=${net.code}.${net.kind}`,
+                        '邀请链接已复制',
+                      ),
                   },
                   icon('link', 20),
                   '邀请链接',
@@ -1544,6 +1557,8 @@ export class UI {
           ),
           '仅手机与平板',
         ),
+        platform?.archiveButton(),
+        platform && !o.from ? platform.classicButton(this) : null,
         h('p.note', `显卡：${a.gpu || '未知'}`),
       ),
     );
@@ -1655,7 +1670,7 @@ export class UI {
     this.show(
       h(
         'div.scr.sheet.alb',
-        this.head('明信片', () => a.go('home')),
+        this.head('明信片', () => a.go('home'), platform?.archiveButton()),
         h('div.body', g),
       ),
       () => a.go('home'),

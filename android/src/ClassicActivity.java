@@ -6,7 +6,7 @@ import android.os.Bundle;
 import android.view.*;
 import android.widget.FrameLayout;
 
-public final class RideActivity extends Activity {
+public final class ClassicActivity extends Activity {
   private Game game;
   private Overlay overlay;
   private GLSurfaceView gl;
