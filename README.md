@@ -2,9 +2,11 @@
 
 一款 3D 鹈鹕骑行游戏。选一辆自行车、电动车或摩托车，在地图上画一条线，就能生成一整片可以骑的世界。
 
-[在线游玩](https://deepshawn.github.io/pelican/) · [下载 Android 2.0 APK](https://deepshawn.github.io/pelican/downloads/android-v2.0.0/Tour-de-Pelican-2.0.0.apk) · [安卓操作与版本说明](android/README.md)
+[在线游玩](https://deepshawn.github.io/pelican/) · [下载 Android 2.0 预发布 APK](https://deepshawn.github.io/pelican/downloads/android-v2.0.0/Tour-de-Pelican-2.0.0.apk) · [安卓操作与版本说明](android/README.md)
 
 安卓 2.0 默认使用与网页版相同的画质、物理和玩法。原生应用通过系统 WebView 运行内置游戏，支持离线单机、手绘路线、20 公里生成、自定义落差、联机、道具和幽灵回放。需要 Android 8.0 及以上和支持 WebGL 2 的新版 Android System WebView。原生 OpenGL ES 单机版可从设置中的“经典骑行”进入。
+
+**兼容性提醒**　部分 x86_64 安卓模拟器的 WebView 在进入 3D 首页前退出，实体手机尚未验证。需要稳定的原生单机版可保留 [Android 1.0](https://github.com/DeepShawn/pelican/releases/tag/android-v1.0.0)。
 
 ![首页](docs/home.jpg)
 

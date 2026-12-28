@@ -1,6 +1,8 @@
-# 环鹕赛 · Android 2.0
+# 环鹕赛 · Android 2.0 预发布版
 
 [下载 APK](https://deepshawn.github.io/pelican/downloads/android-v2.0.0/Tour-de-Pelican-2.0.0.apk) · [SHA-256 校验文件](https://deepshawn.github.io/pelican/downloads/android-v2.0.0/SHA256SUMS.txt) · [版本记录](https://github.com/DeepShawn/pelican/releases/tag/android-v2.0.0)
+
+**预发布版的已知问题**　Android 9 和 15 的 x86_64 软件模拟器都能安装 APK，但系统 WebView 的渲染进程在进入 3D 首页前退出。Android 9 上的独立 WebGL 画布测试也出现了同样的问题。目前没有实体手机验证结果。如果遇到画面中断，可以在提示中点“经典骑行”继续单机游戏。希望使用已发布的原生单机版，可保留 [Android 1.0](https://github.com/DeepShawn/pelican/releases/tag/android-v1.0.0)。不要为降级卸载游戏，卸载会清空本机存档。
 
 在 Android 8.0 及以上设备上直接打开安装包。已安装 1.0 的玩家可覆盖升级，请保留旧版数据。包名为 `io.github.deepshawn.pelican`。完整版需要新版 Android System WebView、WebGL 2 和硬件加速。WebView 低于 84 时无法运行新版 3D 引擎。建议通过系统应用商店更新到设备支持的最新版本。首次启动、生成路线、单机比赛均可离线完成。
 
