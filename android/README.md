@@ -1,8 +1,8 @@
 # 环鹕赛 · Android 单机版
 
-[下载安装包](https://github.com/DeepShawn/pelican/releases/download/android-v1.0.0/Tour-de-Pelican-1.0.0.apk) · [版本记录和校验文件](https://github.com/DeepShawn/pelican/releases/tag/android-v1.0.0)
+[下载安装包](https://deepshawn.github.io/pelican/downloads/android-v1.0.0/Tour-de-Pelican-1.0.0.apk) · [版本记录和校验文件](https://github.com/DeepShawn/pelican/releases/tag/android-v1.0.0)
 
-支持 Android 8.0 及以上、OpenGL ES 3.0，横屏游玩。包名为 `io.github.deepshawn.pelican`。APK 内置单机所需的数据，不需要联网或申请存储权限。下载后用系统安装程序打开。请从本仓库的 Release 获取安装包。
+支持 Android 8.0 及以上、OpenGL ES 3.0，横屏游玩。包名为 `io.github.deepshawn.pelican`。APK 内置单机所需的数据，不需要联网或申请存储权限。下载后用系统安装程序打开。请使用项目官网的下载链接，可用 [SHA256SUMS.txt](https://deepshawn.github.io/pelican/downloads/android-v1.0.0/SHA256SUMS.txt) 校验文件。
 
 | 首页 | 双岛回廊 · 氮气加速摩托车 |
 | --- | --- |
